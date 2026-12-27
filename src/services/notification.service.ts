@@ -5,6 +5,7 @@ import pino from "pino";
 import { env } from "../config/env.ts";
 import {
   BRAND_NAME,
+  BRAND_NAME_AR,
   DELIVERY_FAILURE_REASONS,
   PARENT_ORDER_STATUSES,
   USER_ROLES,
@@ -148,7 +149,7 @@ export async function emitAndPushToStore(
   storeId: number,
   event: string,
   payload: Record<string, unknown>,
-  push?: { title: string; body: string; highPrioritySound?: boolean },
+  push?: { title: string; body: string; highPrioritySound?: boolean; persist?: boolean },
 ): Promise<void> {
   const io = getSocketIO();
   if (io) {
@@ -160,6 +161,11 @@ export async function emitAndPushToStore(
       .from(storeUsers)
       .where(eq(storeUsers.storeId, storeId));
     const userIds = staff.map((s) => s.userId);
+    if (push.persist && userIds.length > 0) {
+      await db.insert(notifications).values(
+        userIds.map((userId) => ({ userId, type: event, body: push.body })),
+      );
+    }
     await sendPushToUsers({
       userIds,
       title: push.title,
@@ -226,7 +232,7 @@ export interface DriverAssignmentBrief {
 export function buildDriverAssignmentAnnouncement(brief: DriverAssignmentBrief) {
   return {
     payload: brief,
-    title: "Otlob In - طلب جديد",
+    title: `${BRAND_NAME_AR} - طلب جديد`,
     body: `طلب ${brief.orderNumber} - ${brief.storesCount} محل - ${brief.totalStorePayPiasters / 100} ج.م للمحلات`,
   };
 }
@@ -316,7 +322,7 @@ export async function notifyCompanyDriverNoPickup(input: {
       minutesWaited: input.minutesWaited,
     },
     {
-      title: "Otlob In - السائق لم يستلم بعد",
+      title: `${BRAND_NAME_AR} - السائق لم يستلم بعد`,
       body: `السائق ${input.driverName} لم يستلم أي شيء من المحلات بعد (طلب ${input.orderNumber})`,
       highPrioritySound: true,
     },
@@ -332,7 +338,7 @@ export async function notifyStoreNewStop(
     stopCode: string;
     slaDeadlineAt: Date;
   },
-  title = "Otlob In - طلب جديد",
+  title = `${BRAND_NAME_AR} - طلب جديد`,
 ): Promise<void> {
   await emitAndPushToStore(storeId, "store:new_stop", data, {
     title,
@@ -363,7 +369,7 @@ export function buildAvailableOrderAnnouncement(order: {
       storePayPiasters: order.totalDriverPayStoresPiasters,
       storesCount: order.stopsCount,
     },
-    title: "Otlob In - طلب جديد متاح",
+    title: `${BRAND_NAME_AR} - طلب جديد متاح`,
     body: `طلب جديد في ${areaName} - ${order.stopsCount} محل - ${order.totalDriverPayStoresPiasters / 100} ج.م للمحلات`,
   };
 }
@@ -422,7 +428,7 @@ export async function notifyCustomerItemDecisionResolved(input: {
       quantity: input.quantity,
     },
     {
-      title: "Otlob In",
+      title: `${BRAND_NAME_AR} - تحديث على طلبك`,
       body:
         input.outcome === "substituted"
           ? `تم استبدال ${input.itemName} في طلبك ${input.orderNumber} بقيمة ${total} ج.م`
@@ -449,7 +455,7 @@ export async function notifyCustomerStoreChanged(input: {
       newStoreName: input.newStoreName,
     },
     {
-      title: "Otlob In - تم تغيير المحل",
+      title: `${BRAND_NAME_AR} - تم تغيير المحل`,
       body: `تم استبدال محل ${input.oldStoreName} بمحل ${input.newStoreName} لنفس الأصناف وبنفس القيمة في طلبك ${input.orderNumber}.`,
     },
   );
@@ -473,7 +479,7 @@ export async function notifyCustomerStoreRemoved(input: {
       totalCustomerDuePiasters: input.totalCustomerDuePiasters,
     },
     {
-      title: "Otlob In - تحديث على طلبك",
+      title: `${BRAND_NAME_AR} - تحديث على طلبك`,
       body: `لم نتمكن من توفير أصناف محل ${input.storeName}؛ تم استبعادها من طلبك واسترداد قيمتها. إجمالي طلبك الآن ${input.totalCustomerDuePiasters / 100} ج.م.`,
     },
   );
@@ -534,7 +540,7 @@ export function buildCustomerOrderCancelledAnnouncement(input: CustomerOrderCanc
       displayStatus: "cancelled",
       reason,
     },
-    title: "Otlob In - تم إلغاء الطلب",
+    title: `${BRAND_NAME_AR} - تم إلغاء الطلب`,
     body: `تم إلغاء طلبك ${input.orderNumber} (الحالة: ملغي). السبب: ${reason}`,
   };
 }
@@ -592,7 +598,7 @@ export async function announceStopRejection(rejection: StopRejectionAnnouncement
         stopCode: rejection.replacement.stopCode,
         slaDeadlineAt: rejection.replacement.slaDeadlineAt,
       },
-      "Otlob In - طلب بديل جديد",
+      `${BRAND_NAME_AR} - طلب بديل جديد`,
     );
     await notifyCustomerStoreChanged({
       customerId: rejection.order.customerId,
@@ -631,7 +637,7 @@ export async function announceStopRejection(rejection: StopRejectionAnnouncement
       rejection.order.customerId,
       "order:status_changed",
       { parentOrderId: rejection.order.id, status: rejection.newStatus },
-      { title: "Otlob In", body: `تم تأكيد طلبك ${rejection.order.orderNumber} وجاري تجهيزه` },
+      { title: `${BRAND_NAME_AR} - تم تأكيد طلبك`, body: `تم تأكيد طلبك ${rejection.order.orderNumber} وجاري تجهيزه` },
     );
   }
 }
@@ -661,7 +667,7 @@ export async function notifyAdminsMasterProductDraft(
       storeName: input.storeName,
     },
     {
-      title: "Otlob In - مسودة جديدة في الكتالوج",
+      title: `${BRAND_NAME_AR} - مسودة جديدة في الكتالوج`,
       body: `${input.storeName} أرسل مسودة: ${input.name}${
         input.barcode ? ` (${input.barcode})` : ""
       }`,
@@ -711,7 +717,7 @@ export async function notifyStoreMasterProductApproved(
       name: input.name,
       changes: input.changes,
     },
-    { title: "Otlob In - تم اعتماد صنفك", body },
+    { title: `${BRAND_NAME_AR} - تم اعتماد صنفك`, body },
   );
 }
 
@@ -738,7 +744,7 @@ export async function notifyStoreMasterProductRejected(
       reason: input.reason,
     },
     {
-      title: "Otlob In - لم يتم اعتماد صنفك",
+      title: `${BRAND_NAME_AR} - لم يتم اعتماد صنفك`,
       body: `لم يتم اعتماد مسودة ${input.name}. السبب: ${input.reason}`,
     },
   );
@@ -766,7 +772,7 @@ export async function notifyAdminsStoreJoinRequest(
       categoryId: input.categoryId,
     },
     {
-      title: "Otlob In - طلب انضمام متجر جديد",
+      title: `${BRAND_NAME_AR} - طلب انضمام متجر جديد`,
       body: `طلب انضمام متجر جديد: ${input.storeName} (${input.ownerPhone})`,
     },
   );

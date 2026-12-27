@@ -167,6 +167,37 @@ export function computeCommissionPiasters(lineTotalPiasters: number, commissionB
 }
 
 /**
+ * Rounds non-negative integer piasters to the nearest whole EGP (100 piasters)
+ * using Banker's rounding (round half to even) with exact integer arithmetic.
+ */
+function roundHalfToEvenEgpPiasters(piasters: number): number {
+  const whole = Math.floor(piasters / 100);
+  const remainder = piasters % 100;
+  if (remainder < 50) return whole * 100;
+  if (remainder > 50) return (whole + 1) * 100;
+  return (whole % 2 === 0 ? whole : whole + 1) * 100;
+}
+
+/**
+ * Splits a stop subtotal between the store cash payout (rounded to the nearest whole EGP,
+ * i.e. 100 piasters, using Banker's rounding / half to even and clamped to [0, subtotalPiasters])
+ * and the platform commission remainder so driverPayStorePiasters + commissionPiasters === subtotalPiasters.
+ */
+export function computeStopPayoutSplit(
+  subtotalPiasters: number,
+  rawCommissionPiasters: number,
+): { driverPayStorePiasters: number; commissionPiasters: number } {
+  const safeSubtotal = Math.max(0, subtotalPiasters);
+  const rawDriverPay = Math.max(0, Math.min(safeSubtotal, safeSubtotal - rawCommissionPiasters));
+  const roundedDriverPay = roundHalfToEvenEgpPiasters(rawDriverPay);
+  const driverPayStorePiasters = Math.min(safeSubtotal, roundedDriverPay);
+  return {
+    driverPayStorePiasters,
+    commissionPiasters: safeSubtotal - driverPayStorePiasters,
+  };
+}
+
+/**
  * Computes base + extra store fees in piasters for the number of active stops.
  */
 export function computeDeliveryFees(
@@ -291,10 +322,12 @@ export function buildPreparedStopItems(
     };
   });
 
+  const split = computeStopPayoutSplit(subtotalPiasters, commissionPiasters);
+
   return {
     items,
     subtotalPiasters,
-    commissionPiasters,
-    driverPayStorePiasters: subtotalPiasters - commissionPiasters,
+    commissionPiasters: split.commissionPiasters,
+    driverPayStorePiasters: split.driverPayStorePiasters,
   };
 }

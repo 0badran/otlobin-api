@@ -38,27 +38,48 @@ import {
   staffLoginBody,
   verifyOtpBody,
 } from "../modules/auth/auth.schema.ts";
-import { addCartItemBody, updateCartItemBody } from "../modules/cart/cart.schema.ts";
+import { addCartItemBody, getCartQuery, updateCartItemBody } from "../modules/cart/cart.schema.ts";
 import {
   companyPasswordBody,
   submitCommissionClaimBody,
 } from "../modules/shipping-company/shipping-company.schema.ts";
-import { addressBody, addressPatchBody, closeAccountBody } from "../modules/customer/customer.schema.ts";
+import {
+  addressBody,
+  addressPatchBody,
+  closeAccountBody,
+  customerProfilePatchBody,
+  emailChangeRequestBody,
+  emailChangeVerifyBody,
+  globalSearchQuery,
+  homeQuery,
+  listStoresQuery,
+  optionalCoordsQuery,
+  storeProductsQuery,
+} from "../modules/customer/customer.schema.ts";
 import {
   driverLocationBody,
   driverPasswordBody,
   failDeliveryBody,
 } from "../modules/driver/driver.schema.ts";
-import { checkoutBody, rateOrderBody } from "../modules/orders/orders.schema.ts";
+import { coordinatesQuery, reverseGeocodeQuery } from "../modules/geo/geo.schema.ts";
+import { notificationsQuery } from "../modules/notifications/notifications.schema.ts";
+import {
+  checkoutBody,
+  createIssueBody,
+  listOrdersQuery,
+  rateOrderBody,
+} from "../modules/orders/orders.schema.ts";
 import {
   acceptStopBody,
   createProductBody,
+  masterSearchQuery,
   otpBody,
   reasonBody,
   shortageBody,
   statusBody,
   storeJoinRequestBody,
   storePasswordBody,
+  storeReturnsQuerySchema,
   subCategoryBody,
   updateProductBody,
   updateSubCategoryBody,
@@ -93,22 +114,34 @@ export function buildOpenApiSpec() {
     summary: string,
     secured = true,
     bodySchema?: z.ZodTypeAny,
+    options?: {
+      querySchema?: z.ZodObject;
+      contentType?: "application/json" | "multipart/form-data";
+    },
   ) {
+    const request: {
+      query?: z.ZodObject;
+      body?: { content: Record<string, { schema: z.ZodTypeAny }> };
+    } = {};
+
+    if (options?.querySchema) {
+      request.query = options.querySchema;
+    }
+
+    if (bodySchema) {
+      const contentType = options?.contentType ?? "application/json";
+      request.body = {
+        content: { [contentType]: { schema: bodySchema } },
+      };
+    }
+
     registry.registerPath({
       method,
       path,
       tags: [tag],
       summary,
       ...(secured ? { security: [{ BearerAuth: [] }] } : {}),
-      ...(bodySchema
-        ? {
-            request: {
-              body: {
-                content: { "application/json": { schema: bodySchema } },
-              },
-            },
-          }
-        : {}),
+      ...(Object.keys(request).length > 0 ? { request } : {}),
       responses: okResponse,
     });
   }
@@ -128,10 +161,10 @@ export function buildOpenApiSpec() {
   addEndpoint("post", "/api/v1/auth/logout", "Auth", "Log out from the current session only", true);
   addEndpoint("post", "/api/v1/auth/logout-all", "Auth", "Log out from all other devices using password (store & shipping company only)", true, logoutAllBody);
   addEndpoint("post", "/api/v1/auth/device-tokens", "Auth", "Register FCM device token", true, deviceTokenBody);
-  addEndpoint("delete", "/api/v1/auth/device-tokens", "Auth", "Deactivate FCM device token", true);
+  addEndpoint("delete", "/api/v1/auth/device-tokens", "Auth", "Deactivate FCM device token", true, z.object({ token: z.string().min(1) }));
 
   // Notifications
-  addEndpoint("get", "/api/v1/notifications", "Notifications", "List the caller's notifications, newest first, cursor paginated", true);
+  addEndpoint("get", "/api/v1/notifications", "Notifications", "List the caller's notifications, newest first, cursor paginated", true, undefined, { querySchema: notificationsQuery });
   addEndpoint("post", "/api/v1/notifications/{id}/read", "Notifications", "Mark one of the caller's notifications as read", true);
   addEndpoint("post", "/api/v1/notifications/read-all", "Notifications", "Mark every unread notification of the caller as read", true);
 
@@ -143,23 +176,23 @@ export function buildOpenApiSpec() {
   addEndpoint("delete", "/api/v1/customer/addresses/{id}", "Customer", "Delete customer address", true);
   addEndpoint("get", "/api/v1/customer/banners", "Customer", "List active image-only home banners ordered by sortOrder", false);
   addEndpoint("get", "/api/v1/customer/categories", "Customer", "List active dynamic categories", false);
-  addEndpoint("get", "/api/v1/customer/home", "Customer", "Unified public home feed: banners, categories, nearby stores (actual road distance), featured products, header delivery time & serviceCoverage when coords are supplied", false);
-  addEndpoint("get", "/api/v1/customer/app-settings", "Customer", "Public support contacts, terms link, minimum order and header delivery time settings (supports optional lat/lng for nearest shipping company ETA)", false);
-  addEndpoint("get", "/api/v1/customer/stores", "Customer", "Browse approved stores (supports optional lat/lng sorting by actual road distance)", false);
-  addEndpoint("get", "/api/v1/customer/stores/{id}/products", "Customer", "List store products & variants (supports optional lat/lng for actual road distance)", false);
+  addEndpoint("get", "/api/v1/customer/home", "Customer", "Unified public home feed: banners, categories, nearby stores (actual road distance), featured products, header delivery time & serviceCoverage when coords are supplied", false, undefined, { querySchema: homeQuery });
+  addEndpoint("get", "/api/v1/customer/app-settings", "Customer", "Public support contacts, terms link, minimum order and header delivery time settings (supports optional lat/lng for nearest shipping company ETA)", false, undefined, { querySchema: optionalCoordsQuery });
+  addEndpoint("get", "/api/v1/customer/stores", "Customer", "Browse approved stores (supports optional lat/lng sorting by actual road distance)", false, undefined, { querySchema: listStoresQuery });
+  addEndpoint("get", "/api/v1/customer/stores/{id}/products", "Customer", "List store products & variants (supports optional lat/lng for actual road distance)", false, undefined, { querySchema: storeProductsQuery });
   addEndpoint("get", "/api/v1/customer/products/featured", "Customer", "List admin-curated featured products with image, variantLabel & featuredLabel", false);
-  addEndpoint("get", "/api/v1/customer/products/search", "Customer", "Search products by name across stores", false);
+  addEndpoint("get", "/api/v1/customer/products/search", "Customer", "Search products by name across stores", false, undefined, { querySchema: globalSearchQuery });
   addEndpoint("get", "/api/v1/customer/products/{id}", "Customer", "One product: images, variants at their final prices, availability and its store", false);
-  addEndpoint("get", "/api/v1/customer/stores/{id}", "Customer", "One store: phone, address, working hours, open state, optional road distance (lat/lng) and delivery estimate", false);
+  addEndpoint("get", "/api/v1/customer/stores/{id}", "Customer", "One store: phone, address, working hours, open state, optional road distance (lat/lng) and delivery estimate", false, undefined, { querySchema: optionalCoordsQuery });
   addEndpoint("get", "/api/v1/customer/issues", "Customer", "Every complaint this customer raised, newest first, with the admin's answer", true);
   addEndpoint("get", "/api/v1/customer/me", "Customer", "The customer's own profile, with his order count and outstanding debt", true);
-  addEndpoint("patch", "/api/v1/customer/me", "Customer", "Change the customer's name", true);
-  addEndpoint("post", "/api/v1/customer/me/email/request", "Customer", "Send a verification code to a new email address", true);
-  addEndpoint("post", "/api/v1/customer/me/email/verify", "Customer", "Verify the code and move the account to the new email address", true);
+  addEndpoint("patch", "/api/v1/customer/me", "Customer", "Change the customer's name", true, customerProfilePatchBody);
+  addEndpoint("post", "/api/v1/customer/me/email/request", "Customer", "Send a verification code to a new email address", true, emailChangeRequestBody);
+  addEndpoint("post", "/api/v1/customer/me/email/verify", "Customer", "Verify the code and move the account to the new email address", true, emailChangeVerifyBody);
   addEndpoint("delete", "/api/v1/customer/me", "Customer", "Close the account (requires password confirmation when account has a password): deactivated, sessions revoked, login refused", true, closeAccountBody);
 
   // Cart
-  addEndpoint("get", "/api/v1/cart", "Cart", "Preview multi-stop cart (up to 4 stores) with delivery fees & debt", true);
+  addEndpoint("get", "/api/v1/cart", "Cart", "Preview multi-stop cart (up to 4 stores) with delivery fees & debt", true, undefined, { querySchema: getCartQuery });
   addEndpoint("post", "/api/v1/cart/items", "Cart", "Add item to cart", true, addCartItemBody);
   addEndpoint("patch", "/api/v1/cart/items/{itemId}", "Cart", "Update cart item quantity", true, updateCartItemBody);
   addEndpoint("delete", "/api/v1/cart/items/{itemId}", "Cart", "Remove cart item", true);
@@ -167,14 +200,14 @@ export function buildOpenApiSpec() {
 
   // Orders
   addEndpoint("post", "/api/v1/orders/checkout", "Orders", "Place COD multi-stop order and notify stores", true, checkoutBody);
-  addEndpoint("get", "/api/v1/orders", "Orders", "List customer orders, newest first, paged by cursor, optionally filtered by active, completed, or cancelled", true);
+  addEndpoint("get", "/api/v1/orders", "Orders", "List customer orders, newest first, paged by cursor, optionally filtered by active, completed, or cancelled", true, undefined, { querySchema: listOrdersQuery });
   addEndpoint("get", "/api/v1/orders/{id}", "Orders", "Get customer order details with stops and items", true);
   addEndpoint("get", "/api/v1/orders/{id}/tracking", "Orders", "Track an order: display status, timeline, live road distance & ETA range (stores range while preparing, driver-to-customer after assignment), and driver phone for direct call only (hidden once ended)", true);
   addEndpoint("post", "/api/v1/orders/{id}/cancel", "Orders", "Cancel whole order (allowed only while awaiting store confirmation, before any store accepts)", true);
   addEndpoint("post", "/api/v1/orders/{id}/confirm-receipt", "Orders", "Customer confirms the delivered order reached him", true);
   addEndpoint("post", "/api/v1/orders/{id}/reorder", "Orders", "Put a past order's items back in the cart, reporting what was added and what was skipped and why", true);
   addEndpoint("post", "/api/v1/orders/{id}/rate", "Orders", "Rate store(s) and driver after delivery", true, rateOrderBody);
-  addEndpoint("post", "/api/v1/orders/{id}/issues", "Orders", "Report missing/damaged/expired item with photo", true);
+  addEndpoint("post", "/api/v1/orders/{id}/issues", "Orders", "Report missing/damaged/expired item with photo", true, createIssueBody, { contentType: "multipart/form-data" });
   addEndpoint("get", "/api/v1/orders/{id}/issues", "Orders", "The complaints on one order, with the admin's answer", true);
 
   // Store
@@ -188,23 +221,25 @@ export function buildOpenApiSpec() {
   addEndpoint("patch", "/api/v1/store/sub-categories/{id}", "Store", "Update store sub-category (name, sortOrder, isActive)", true, updateSubCategoryBody);
   addEndpoint("delete", "/api/v1/store/sub-categories/{id}", "Store", "Delete store sub-category (unlinks products via set null)", true);
   addEndpoint("get", "/api/v1/store/catalog/barcode/{barcode}", "Store", "Lookup barcode across store -> master catalog -> Open Food Facts", true);
-  addEndpoint("get", "/api/v1/store/catalog/master", "Store", "Search approved master catalog", true);
+  addEndpoint("get", "/api/v1/store/catalog/master", "Store", "Search approved master catalog", true, undefined, { querySchema: masterSearchQuery });
   addEndpoint("get", "/api/v1/store/products", "Store", "List store products", true);
+  addEndpoint("get", "/api/v1/store/products/archived", "Store", "List archived store products", true);
   addEndpoint("post", "/api/v1/store/products", "Store", "Create store product (master-linked or custom)", true, createProductBody);
-  addEndpoint("post", "/api/v1/store/products/{id}/images", "Store", "Upload compressed WebP product images (max 5MB)", true);
+  addEndpoint("post", "/api/v1/store/products/{id}/images", "Store", "Upload compressed WebP product images (max 5MB)", true, z.object({}), { contentType: "multipart/form-data" });
   addEndpoint("patch", "/api/v1/store/products/{id}", "Store", "Update store product", true, updateProductBody);
-  addEndpoint("patch", "/api/v1/store/products/{id}/availability", "Store", "Toggle product isAvailable flag", true);
+  addEndpoint("patch", "/api/v1/store/products/{id}/availability", "Store", "Toggle product isAvailable flag", true, z.object({ isAvailable: z.boolean() }));
   addEndpoint("patch", "/api/v1/store/variants/{id}", "Store", "Update product variant price/discount/availability", true, updateVariantBody);
+  addEndpoint("post", "/api/v1/store/products/{id}/restore", "Store", "Restore an archived product (paused unless isAvailable is true)", true, z.object({ isAvailable: z.boolean().optional() }));
   addEndpoint("delete", "/api/v1/store/products/{id}", "Store", "Soft archive product", true);
-  addEndpoint("get", "/api/v1/store/stops", "Store", "Store order board + driver status", true);
-  addEndpoint("get", "/api/v1/store/stops/{stopId}", "Store", "One stop as the store opens it; the first look is stamped and silences the one-minute reminder", true);
-  addEndpoint("post", "/api/v1/store/stops/{stopId}/accept", "Store", "Answer a stop: accept in full, or accept with the listed items unavailable; half the stop's value or more turns it into a rejection", true, acceptStopBody);
-  addEndpoint("post", "/api/v1/store/stops/{stopId}/report-shortage", "Store", "Report a shortage after accepting, item by item, with any substitute offered", true, shortageBody);
-  addEndpoint("post", "/api/v1/store/stops/{stopId}/reject", "Store", "Reject stop", true, reasonBody);
-  addEndpoint("post", "/api/v1/store/stops/{stopId}/emergency-cancel", "Store", "Emergency cancel accepted stop", true, reasonBody);
-  addEndpoint("post", "/api/v1/store/stops/{stopId}/verify-pickup", "Store", "Verify 4-digit pickup OTP & lock customer cancel", true, otpBody);
-  addEndpoint("post", "/api/v1/store/stops/{stopId}/verify-return", "Store", "Verify 4-digit return OTP & record store cash refund", true, otpBody);
-  addEndpoint("get", "/api/v1/store/returns", "Store", "List store returning and returned stops", true);
+  addEndpoint("get", "/api/v1/store/stops", "Store", "Store order board + driver status (own stop data only; excludes commissionPiasters, sequenceOrder & replacementAttempt)", true);
+  addEndpoint("get", "/api/v1/store/stops/{stopId}", "Store", "One stop as the store opens it; stamps first view and returns store-safe parentOrder only (no customer totals, delivery fees, debt, stopsCount, commission or address PII)", true);
+  addEndpoint("post", "/api/v1/store/stops/{stopId}/accept", "Store", "Answer a stop: accept in full or with unavailable items (>=50% auto-rejects); returns store-safe order summary only", true, acceptStopBody);
+  addEndpoint("post", "/api/v1/store/stops/{stopId}/report-shortage", "Store", "Report a shortage after accepting, item by item, with any substitute offered; returns store-safe order summary only", true, shortageBody);
+  addEndpoint("post", "/api/v1/store/stops/{stopId}/reject", "Store", "Reject stop; returns store-safe order summary only", true, reasonBody);
+  addEndpoint("post", "/api/v1/store/stops/{stopId}/emergency-cancel", "Store", "Emergency cancel accepted stop; returns store-safe order summary only", true, reasonBody);
+  addEndpoint("post", "/api/v1/store/stops/{stopId}/verify-pickup", "Store", "Verify 4-digit pickup OTP & lock customer cancel; returns store-safe order summary only (no allPickedUp)", true, otpBody);
+  addEndpoint("post", "/api/v1/store/stops/{stopId}/verify-return", "Store", "Verify 4-digit return OTP & record store cash refund; returns stopId and store-safe updatedParent", true, otpBody);
+  addEndpoint("get", "/api/v1/store/returns", "Store", "List store returning and returned stops", true, undefined, { querySchema: storeReturnsQuerySchema });
   addEndpoint("get", "/api/v1/store/stats", "Store", "Store revenue, orders & rating stats", true);
 
   // Driver
@@ -236,8 +271,8 @@ export function buildOpenApiSpec() {
   addEndpoint("post", "/api/v1/shipping-company/commission/claims", "Shipping company", "Claim the whole outstanding commission as paid", true, submitCommissionClaimBody);
   addEndpoint("get", "/api/v1/shipping-company/commission/claims", "Shipping company", "The company's commission claims", true);
   addEndpoint("get", "/api/v1/shipping-company/stats", "Shipping company", "Sales, returns and commission owed to the app", true);
-  addEndpoint("get", "/api/v1/geo/check", "Geo", "Public check whether coordinates fall inside a supported delivery region", false);
-  addEndpoint("get", "/api/v1/geo/reverse", "Geo", "Reverse geocode coordinates into city, address and service coverage status", false);
+  addEndpoint("get", "/api/v1/geo/check", "Geo", "Public check whether coordinates fall inside a supported delivery region", false, undefined, { querySchema: coordinatesQuery });
+  addEndpoint("get", "/api/v1/geo/reverse", "Geo", "Reverse geocode coordinates into city, address and service coverage status", false, undefined, { querySchema: reverseGeocodeQuery });
 
   // Admin & Shipping Manager
   addEndpoint("get", "/api/v1/admin/settings", "Admin", "Get platform settings & feature flags", true);

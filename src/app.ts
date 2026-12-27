@@ -7,6 +7,7 @@ import swaggerUi from "swagger-ui-express";
 import { z } from "zod";
 import { env, getCorsOrigin } from "./config/env.ts";
 import { buildOpenApiSpec } from "./docs/openapi.ts";
+import { buildPostmanCollection } from "./docs/postman.ts";
 import { errorHandler, notFoundHandler } from "./middlewares/error.middleware.ts";
 import { adminRouter } from "./modules/admin/index.ts";
 import { shippingCompanyRouter } from "./modules/shipping-company/index.ts";
@@ -47,6 +48,27 @@ export function createApp() {
   });
 
   const openApiSpec = buildOpenApiSpec();
+
+  for (const audience of ["customer", "store"] as const) {
+    app.get(`/docs/postman/${audience}`, (req, res) => {
+      const host = req.get("host");
+      const baseUrl = host ? `${req.protocol}://${host}` : undefined;
+      const collection = buildPostmanCollection(audience, {
+        baseUrl,
+        spec: openApiSpec,
+      });
+
+      res.setHeader("Cache-Control", "no-store");
+      if (req.query.download === "1") {
+        res.setHeader(
+          "Content-Disposition",
+          `attachment; filename="otlobin-${audience}.postman_collection.json"`,
+        );
+      }
+      res.json(collection);
+    });
+  }
+
   app.use("/docs", swaggerUi.serve, swaggerUi.setup(openApiSpec));
 
   app.use("/api/v1/auth", authRouter);

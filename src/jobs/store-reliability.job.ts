@@ -1,4 +1,5 @@
 import { and, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { BRAND_NAME_AR } from "../config/constants.ts";
 import { db } from "../db/index.ts";
 import { stores } from "../db/schema/index.ts";
 import { emitAndPushToAdmins, logger } from "../services/notification.service.ts";
@@ -95,7 +96,7 @@ export async function processStoreReliability(
         minRatioPercent: STORE_RELIABILITY_MIN_RATIO_PERCENT,
       },
       {
-        title: "Otlob In Admin - محل غير مستقر",
+        title: `${BRAND_NAME_AR} - محل غير مستقر`,
         body: `المحل ${row.storeName} رفض أو ترك ${row.lostStops} من ${row.receivedStops} طلب (${row.lostRatioPercent}%) خلال ${STORE_RELIABILITY_WINDOW_DAYS} أيام`,
       },
     );

@@ -15,7 +15,7 @@ import { verifyAccessToken } from "./services/token.service.ts";
 const app = createApp();
 const httpServer = http.createServer(app);
 
-initSocketServer(httpServer, verifyAccessToken);
+const io = initSocketServer(httpServer, verifyAccessToken);
 startSlaEscalationPoller(15_000);
 startStoreReliabilityJob();
 startArchivedProductPurgeJob();
@@ -24,14 +24,36 @@ httpServer.listen(env.PORT, () => {
   logger.info({ port: env.PORT, env: env.NODE_ENV }, "Otlob In API listening");
 });
 
+let isShuttingDown = false;
+
 async function shutdown(signal: string) {
+  if (isShuttingDown) {
+    return;
+  }
+  isShuttingDown = true;
   logger.info({ signal }, "Shutting down gracefully");
+
+  const forceExitTimer = setTimeout(() => {
+    logger.warn("Graceful shutdown timed out; forcing exit");
+    httpServer.closeAllConnections();
+    process.exit(1);
+  }, 10_000);
+  forceExitTimer.unref();
+
   stopSlaEscalationPoller();
   stopStoreReliabilityJob();
   stopArchivedProductPurgeJob();
-  httpServer.close(async () => {
-    await pool.end();
-    process.exit(0);
+
+  io.local.disconnectSockets(true);
+  httpServer.closeIdleConnections();
+
+  io.close(async () => {
+    try {
+      await pool.end();
+    } finally {
+      clearTimeout(forceExitTimer);
+      process.exit(0);
+    }
   });
 }
 

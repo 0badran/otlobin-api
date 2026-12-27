@@ -250,5 +250,6 @@ export const GOODS_TAKEN_STOP_STATUSES = [
 
 export const CAIRO_TIMEZONE = "Africa/Cairo";
 
-export const BRAND_NAME = "Otlob In";
+export const BRAND_NAME = "Otlob-In";
+export const BRAND_NAME_AR = "أطلب إن";
 export const ORDER_NUMBER_PREFIX = "OI";

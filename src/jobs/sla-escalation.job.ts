@@ -1,5 +1,5 @@
 import { and, eq, inArray, isNull, lte, sql } from "drizzle-orm";
-import { STOP_CANCEL_REASONS, STOP_STATUSES } from "../config/constants.ts";
+import { BRAND_NAME_AR, STOP_CANCEL_REASONS, STOP_STATUSES } from "../config/constants.ts";
 import { db } from "../db/index.ts";
 import { orderStops, parentOrders, stores } from "../db/schema/index.ts";
 import { rejectStopWithReplacement } from "../modules/orders/replacement.service.ts";
@@ -108,7 +108,7 @@ export async function processPendingSlaEscalations(now: Date = new Date()): Prom
       "store:sla_reminder_1m",
       { stopId: stop.id, stopCode: stop.stopCode },
       {
-        title: "Otlob In - تذكير طلب معلق",
+        title: `${BRAND_NAME_AR} - تذكير طلب معلق`,
         body: `الطلب ${stop.stopCode} ينتظر تأكيدك منذ دقيقة`,
         highPrioritySound: true,
       },
@@ -137,7 +137,7 @@ export async function processPendingSlaEscalations(now: Date = new Date()): Prom
         slaDeadlineAt: stop.slaDeadlineAt,
       },
       {
-        title: "Otlob In - مهلة الرد تقترب",
+        title: `${BRAND_NAME_AR} - مهلة الرد تقترب`,
         body: `باقي ${minutesLeft} دقيقة على انتهاء مهلة الطلب ${stop.stopCode}، وبعدها يُعتبر الطلب مرفوضاً.`,
         highPrioritySound: true,
       },
@@ -161,7 +161,7 @@ export async function processPendingSlaEscalations(now: Date = new Date()): Prom
   });
 
   for (const stopId of expiredStopIds) {
-    const rejection = await db.transaction(async (tx) => {
+    const result = await db.transaction(async (tx) => {
       const [stop] = await tx
         .select()
         .from(orderStops)
@@ -186,22 +186,52 @@ export async function processPendingSlaEscalations(now: Date = new Date()): Prom
         .set({ timeoutCount: sql`${stores.timeoutCount} + 1` })
         .where(eq(stores.id, stop.storeId));
 
-      return rejectStopWithReplacement(tx, {
+      const reason = "انتهت مهلة رد المتجر دون تأكيد";
+      const rejection = await rejectStopWithReplacement(tx, {
         order,
         stop,
         replacementAttempts: settings.storeReplacementAttempts,
         fallbackCommissionBps: settings.fallbackCommissionBps,
         storeSlaMinutes: settings.storeSlaMinutes,
-        reason: "انتهت مهلة رد المتجر دون تأكيد",
+        reason,
         reasonCode: STOP_CANCEL_REASONS.STORE_REJECTED,
         now,
         actorRole: "system",
       });
+
+      return {
+        rejection,
+        timedOutStop: {
+          storeId: stop.storeId,
+          stopId: stop.id,
+          stopCode: stop.stopCode,
+          parentOrderId: order.id,
+          orderNumber: order.orderNumber,
+          reason,
+        },
+      };
     });
 
-    if (rejection) {
+    if (result) {
       rejectedStops += 1;
-      await announceStopRejection(rejection);
+      await emitAndPushToStore(
+        result.timedOutStop.storeId,
+        "store:stop_timeout",
+        {
+          stopId: result.timedOutStop.stopId,
+          stopCode: result.timedOutStop.stopCode,
+          parentOrderId: result.timedOutStop.parentOrderId,
+          orderNumber: result.timedOutStop.orderNumber,
+          reason: result.timedOutStop.reason,
+        },
+        {
+          title: `${BRAND_NAME_AR} - انتهت مهلة الطلب`,
+          body: `انتهت مهلة قبول الطلب ${result.timedOutStop.stopCode} دون تأكيد وتم رفضه تلقائياً.`,
+          highPrioritySound: true,
+          persist: true,
+        },
+      );
+      await announceStopRejection(result.rejection);
     }
   }
 

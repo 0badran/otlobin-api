@@ -2,6 +2,7 @@ import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { Router } from "express";
 import { z } from "zod";
 import {
+  BRAND_NAME_AR,
   LEDGER_ENTRY_TYPES,
   OTP_TYPES,
   PARENT_ORDER_STATUSES,
@@ -56,25 +57,78 @@ import {
 
 export const storeStopsRouter = Router();
 
-function stripStopCommission<T extends { commissionPiasters: number }>(stop: T) {
-  const { commissionPiasters: _commission, ...safeStop } = stop;
+/**
+ * Projects an order stop down to the store's own data, stripping internal platform commission
+ * and multi-store sequence / replacement metadata (`sequenceOrder`, `replacementAttempt`).
+ */
+export function stripStopCommission<
+  T extends {
+    commissionPiasters: number;
+    sequenceOrder: number;
+    replacementAttempt: number;
+  },
+>(stop: T) {
+  const {
+    commissionPiasters: _commission,
+    sequenceOrder: _sequenceOrder,
+    replacementAttempt: _replacementAttempt,
+    ...safeStop
+  } = stop;
   return safeStop;
 }
 
-function stripItemCommission<
-  T extends { commissionPiasters: number; commissionRateBpsSnapshot: number },
+export function stripItemCommission<
+  T extends {
+    commissionPiasters: number;
+    commissionRateBpsSnapshot: number;
+    notes: string | null;
+  },
 >(item: T) {
   const {
     commissionPiasters: _commission,
     commissionRateBpsSnapshot: _rate,
+    notes: _notes,
     ...safeItem
   } = item;
   return safeItem;
 }
 
-function stripOrderCommission<T extends { totalPlatformCommissionPiasters: number }>(order: T) {
-  const { totalPlatformCommissionPiasters: _commission, ...safeOrder } = order;
-  return safeOrder;
+/**
+ * Projects a parent order down to the minimal non-financial fields a store may see.
+ * Strictly excludes platform commission, customer payment totals, delivery fees, debt,
+ * multi-store counts/totals, idempotency payload, customer ID, and address snapshot.
+ */
+export function toStoreParentOrderSummary(
+  order: Pick<
+    typeof parentOrders.$inferSelect,
+    | "id"
+    | "orderNumber"
+    | "status"
+    | "substitutionPreference"
+    | "driverId"
+    | "selfCancelLockedAt"
+    | "estimatedDeliveryAt"
+    | "deliveredAt"
+    | "cancelledAt"
+    | "cancelReason"
+    | "createdAt"
+    | "updatedAt"
+  >,
+) {
+  return {
+    id: order.id,
+    orderNumber: order.orderNumber,
+    status: order.status,
+    substitutionPreference: order.substitutionPreference,
+    driverId: order.driverId,
+    selfCancelLockedAt: order.selfCancelLockedAt,
+    estimatedDeliveryAt: order.estimatedDeliveryAt,
+    deliveredAt: order.deliveredAt,
+    cancelledAt: order.cancelledAt,
+    cancelReason: order.cancelReason,
+    createdAt: order.createdAt,
+    updatedAt: order.updatedAt,
+  };
 }
 
 async function lockOwnedStoreStop(tx: DbTransaction, stopId: number, storeId: number) {
@@ -200,7 +254,7 @@ storeStopsRouter.get(
       return {
         ...stripStopCommission(row),
         storeViewedAt: row.storeViewedAt ?? new Date(),
-        parentOrder: parent ? stripOrderCommission(parent) : null,
+        parentOrder: parent ? toStoreParentOrderSummary(parent) : null,
         items: items.map(stripItemCommission),
       };
     });
@@ -308,7 +362,7 @@ storeStopsRouter.post(
 
     if (outcome.kind === "rejected") {
       await announceStopRejection(outcome.rejection);
-      res.json({ order: outcome.rejection.order, rejected: true });
+      res.json({ order: toStoreParentOrderSummary(outcome.rejection.order), rejected: true });
       return;
     }
 
@@ -328,13 +382,13 @@ storeStopsRouter.post(
         "order:status_changed",
         { parentOrderId: outcome.sync.order.id, status: outcome.sync.newStatus },
         {
-          title: "Otlob In",
+          title: `${BRAND_NAME_AR} - تم تأكيد طلبك`,
           body: `تم تأكيد طلبك ${outcome.sync.order.orderNumber} وجاري تجهيزه`,
         },
       );
     }
 
-    res.json({ order: stripOrderCommission(outcome.sync.order) });
+    res.json({ order: toStoreParentOrderSummary(outcome.sync.order) });
   },
 );
 
@@ -452,7 +506,7 @@ storeStopsRouter.post(
       await notifyOrderAvailableForDispatch(outcome.sync.order);
     }
 
-    res.json({ order: stripOrderCommission(outcome.sync.order) });
+    res.json({ order: toStoreParentOrderSummary(outcome.sync.order) });
   },
 );
 
@@ -505,7 +559,7 @@ storeStopsRouter.post(
 
     await announceStopRejection(rejection);
     res.json({
-      order: stripOrderCommission(rejection.order),
+      order: toStoreParentOrderSummary(rejection.order),
       replaced: rejection.replacement !== null,
     });
   },
@@ -565,7 +619,7 @@ storeStopsRouter.post(
         "order:updated",
         { parentOrderId: outcome.order.id, status: outcome.newStatus },
         {
-          title: "Otlob In - تحديث على طلبك",
+          title: `${BRAND_NAME_AR} - تحديث على طلبك`,
           body: `حدث إلغاء طارئ في أحد المحلات؛ تم تحديث الفاتورة إلى ${outcome.order.totalCustomerDuePiasters / 100} ج.`,
         },
       );
@@ -579,7 +633,7 @@ storeStopsRouter.post(
       });
     }
 
-    res.json({ order: stripOrderCommission(outcome.order) });
+    res.json({ order: toStoreParentOrderSummary(outcome.order) });
   },
 );
 
@@ -666,7 +720,7 @@ storeStopsRouter.post(
         result.parent.customerId,
         "order:out_for_delivery",
         { parentOrderId: result.parent.id, orderNumber: result.parent.orderNumber },
-        { title: "Otlob In", body: `الدليفري في طريقه إليك بالطلب ${result.parent.orderNumber}` },
+        { title: `${BRAND_NAME_AR} - الدليفري في طريقه إليك`, body: `الدليفري في طريقه إليك بالطلب ${result.parent.orderNumber}` },
       );
     }
 
@@ -678,7 +732,7 @@ storeStopsRouter.post(
       });
     }
 
-    res.json({ order: stripOrderCommission(result.parent), allPickedUp: result.allPickedUp });
+    res.json({ order: toStoreParentOrderSummary(result.parent) });
   },
 );
 
@@ -791,7 +845,7 @@ storeStopsRouter.post(
 
     res.json({
       stopId: result.stopId,
-      updatedParent: result.updatedParent ? stripOrderCommission(result.updatedParent) : null,
+      updatedParent: result.updatedParent ? toStoreParentOrderSummary(result.updatedParent) : null,
     });
   },
 );

@@ -13,7 +13,11 @@ import {
   productVariants,
 } from "../db/schema/index.ts";
 import { badRequest, conflict } from "../utils/errors.ts";
-import { computeCommissionPiasters, getVariantNetPrice } from "./pricing.service.ts";
+import {
+  computeCommissionPiasters,
+  computeStopPayoutSplit,
+  getVariantNetPrice,
+} from "./pricing.service.ts";
 
 export interface UnavailableItemInput {
   orderItemId: number;
@@ -57,14 +61,18 @@ export async function recomputeStopTotals(tx: DbTransaction, stopId: number, now
   const items = await tx.select().from(orderItems).where(eq(orderItems.orderStopId, stopId));
   const supplied = items.filter((item) => !item.isRemovedByStore);
   const subtotalPiasters = supplied.reduce((sum, item) => sum + item.totalPricePiasters, 0);
-  const commissionPiasters = supplied.reduce((sum, item) => sum + item.commissionPiasters, 0);
+  const rawCommissionPiasters = supplied.reduce((sum, item) => sum + item.commissionPiasters, 0);
+  const { driverPayStorePiasters, commissionPiasters } = computeStopPayoutSplit(
+    subtotalPiasters,
+    rawCommissionPiasters,
+  );
 
   const [stop] = await tx
     .update(orderStops)
     .set({
       subtotalPiasters,
       commissionPiasters,
-      driverPayStorePiasters: subtotalPiasters - commissionPiasters,
+      driverPayStorePiasters,
       updatedAt: now,
     })
     .where(eq(orderStops.id, stopId))

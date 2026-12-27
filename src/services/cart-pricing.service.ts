@@ -19,6 +19,7 @@ import {
 import {
   computeCommissionPiasters,
   computeDeliveryFees,
+  computeStopPayoutSplit,
   computeEstimatedDeliveryMinutes,
   getVariantNetPrice,
   describeItemUnavailability,
@@ -243,7 +244,6 @@ export async function buildCartPreview(
 
     group.subtotalPiasters += totalPrice;
     group.commissionPiasters += commission;
-    group.driverPayStorePiasters = group.subtotalPiasters - group.commissionPiasters;
     group.items.push({
       cartItemId: row.cartItem.id,
       productId: row.product.id,
@@ -268,7 +268,14 @@ export async function buildCartPreview(
     });
   }
 
-  const storeGroups = [...groupsMap.values()];
+  const storeGroups = [...groupsMap.values()].map((group) => {
+    const split = computeStopPayoutSplit(group.subtotalPiasters, group.commissionPiasters);
+    return {
+      ...group,
+      commissionPiasters: split.commissionPiasters,
+      driverPayStorePiasters: split.driverPayStorePiasters,
+    };
+  });
   const stopsCount = storeGroups.length;
   const subtotalPiasters = storeGroups.reduce((sum, g) => sum + g.subtotalPiasters, 0);
   const totalPlatformCommissionPiasters = storeGroups.reduce(

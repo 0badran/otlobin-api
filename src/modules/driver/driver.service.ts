@@ -1,5 +1,6 @@
 import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import {
+  BRAND_NAME_AR,
   DELIVERY_FAILURE_REASONS,
   LEDGER_ENTRY_TYPES,
   OTP_TYPES,
@@ -127,7 +128,7 @@ export async function arriveAtStop(driverId: number, stopId: number, lat: number
         distanceMeters: result.distanceMeters,
       },
       {
-        title: "Otlob In - تنبيه موقع وصول سائق",
+        title: `${BRAND_NAME_AR} - تنبيه موقع وصول سائق`,
         body: `السائق أكد الوصول للمحطة ${result.stopCode} من مسافة ${result.distanceMeters} متر`,
       },
     );
@@ -237,7 +238,7 @@ export async function completeOrderDelivery(driverId: number, parentOrderId: num
     deliveredOrder.customerId,
     "order:delivered",
     { parentOrderId, orderNumber: deliveredOrder.orderNumber },
-    { title: "Otlob In - تم التسليم", body: `تم تسليم طلبك ${deliveredOrder.orderNumber} بنجاح` },
+    { title: `${BRAND_NAME_AR} - تم التسليم`, body: `تم تسليم طلبك ${deliveredOrder.orderNumber} بنجاح` },
   );
 
   return deliveredOrder;
@@ -378,7 +379,7 @@ export async function failOrderDelivery(
       "order:delivery_failed",
       { parentOrderId, addedDebtPiasters: result.addedDebtPiasters },
       {
-        title: "Otlob In - تعذر تسليم الطلب",
+        title: `${BRAND_NAME_AR} - تعذر تسليم الطلب`,
         body:
           result.addedDebtPiasters > 0
             ? `تم إرجاع الطلب وتسجيل رسوم التوصيل (${result.addedDebtPiasters / 100} ج) كمديونية; تكرار الرفض يؤدي لحظر الحساب.`
@@ -393,7 +394,7 @@ export async function failOrderDelivery(
       "store:return_incoming",
       { parentOrderId, stopId: r.stopId, stopCode: r.stopCode },
       {
-        title: "Otlob In - مرتجع قادم للمحل",
+        title: `${BRAND_NAME_AR} - مرتجع قادم للمحل`,
         body: `المندوب في طريقه لإرجاع الطلب ${r.stopCode}، برجاء تجهيز كود الإرجاع.`,
       },
     );
