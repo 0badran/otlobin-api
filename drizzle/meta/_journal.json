@@ -225,6 +225,13 @@
       "when": 1798304235082,
       "tag": "0031_drop_company_governorate",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1798390907182,
+      "tag": "0032_delivery_area_coordinates",
+      "breakpoints": true
     }
   ]
 }

@@ -40,13 +40,23 @@ import {
 } from "../modules/auth/auth.schema.ts";
 import { addCartItemBody, getCartQuery, updateCartItemBody } from "../modules/cart/cart.schema.ts";
 import {
+  assignDriverBody,
+  availableOrdersQuerySchema,
+  commissionClaimListQuerySchema,
+  companyDriversQuerySchema,
+  companyOrdersQuerySchema,
   companyPasswordBody,
+  companyStatsQuerySchema,
+  createCompanyDriverBody,
   submitCommissionClaimBody,
+  updateCompanyAddressBody,
+  updateCompanyDriverBody,
 } from "../modules/shipping-company/shipping-company.schema.ts";
 import {
   addressBody,
   addressPatchBody,
   closeAccountBody,
+  customerPasswordBody,
   customerProfilePatchBody,
   emailChangeRequestBody,
   emailChangeVerifyBody,
@@ -113,7 +123,7 @@ export function buildOpenApiSpec() {
     tag: string,
     summary: string,
     secured = true,
-    bodySchema?: z.ZodTypeAny,
+    bodySchema?: z.ZodType,
     options?: {
       querySchema?: z.ZodObject;
       contentType?: "application/json" | "multipart/form-data";
@@ -121,7 +131,7 @@ export function buildOpenApiSpec() {
   ) {
     const request: {
       query?: z.ZodObject;
-      body?: { content: Record<string, { schema: z.ZodTypeAny }> };
+      body?: { content: Record<string, { schema: z.ZodType }> };
     } = {};
 
     if (options?.querySchema) {
@@ -169,10 +179,10 @@ export function buildOpenApiSpec() {
   addEndpoint("post", "/api/v1/notifications/read-all", "Notifications", "Mark every unread notification of the caller as read", true);
 
   // Customer
-  addEndpoint("get", "/api/v1/customer/delivery-areas", "Customer", "List Nabroh & village areas", false);
-  addEndpoint("get", "/api/v1/customer/addresses", "Customer", "List customer addresses", true);
-  addEndpoint("post", "/api/v1/customer/addresses", "Customer", "Create customer address (returns 400 LOCATION_OUT_OF_SUPPORT when coordinates are outside supported service regions)", true, addressBody);
-  addEndpoint("patch", "/api/v1/customer/addresses/{id}", "Customer", "Update customer address (returns 400 LOCATION_OUT_OF_SUPPORT when updated coordinates are outside supported service regions)", true, addressPatchBody);
+  addEndpoint("get", "/api/v1/customer/delivery-areas", "Customer", "Reference summary of delivery fees (Nabroh city vs. outside Nabroh city; display only — exact village & fee are resolved automatically from coordinates)", false);
+  addEndpoint("get", "/api/v1/customer/addresses", "Customer", "List customer addresses with live coordinate-resolved delivery area info", true);
+  addEndpoint("post", "/api/v1/customer/addresses", "Customer", "Create customer address (areaId is resolved automatically from lat/lng with nearest-area fallback; legacy areaId field is ignored; returns 400 LOCATION_OUT_OF_SUPPORT outside coverage)", true, addressBody);
+  addEndpoint("patch", "/api/v1/customer/addresses/{id}", "Customer", "Update customer address (updating lat/lng recalculates areaId automatically; legacy areaId field is ignored; returns 400 LOCATION_OUT_OF_SUPPORT outside coverage)", true, addressPatchBody);
   addEndpoint("delete", "/api/v1/customer/addresses/{id}", "Customer", "Delete customer address", true);
   addEndpoint("get", "/api/v1/customer/banners", "Customer", "List active image-only home banners ordered by sortOrder", false);
   addEndpoint("get", "/api/v1/customer/categories", "Customer", "List active dynamic categories", false);
@@ -186,9 +196,10 @@ export function buildOpenApiSpec() {
   addEndpoint("get", "/api/v1/customer/stores/{id}", "Customer", "One store: phone, address, working hours, open state, optional road distance (lat/lng) and delivery estimate", false, undefined, { querySchema: optionalCoordsQuery });
   addEndpoint("get", "/api/v1/customer/issues", "Customer", "Every complaint this customer raised, newest first, with the admin's answer", true);
   addEndpoint("get", "/api/v1/customer/me", "Customer", "The customer's own profile, with his order count and outstanding debt", true);
-  addEndpoint("patch", "/api/v1/customer/me", "Customer", "Change the customer's name", true, customerProfilePatchBody);
+  addEndpoint("patch", "/api/v1/customer/me", "Customer", "Update customer profile (name, phone, and optional avatar photo — accepts multipart/form-data or application/json)", true, customerProfilePatchBody, { contentType: "multipart/form-data" });
   addEndpoint("post", "/api/v1/customer/me/email/request", "Customer", "Send a verification code to a new email address", true, emailChangeRequestBody);
   addEndpoint("post", "/api/v1/customer/me/email/verify", "Customer", "Verify the code and move the account to the new email address", true, emailChangeVerifyBody);
+  addEndpoint("patch", "/api/v1/customer/me/password", "Customer", "Change the customer's password (requires currentPassword when account has a password) or set one for OAuth accounts; keeps the single active session valid", true, customerPasswordBody);
   addEndpoint("delete", "/api/v1/customer/me", "Customer", "Close the account (requires password confirmation when account has a password): deactivated, sessions revoked, login refused", true, closeAccountBody);
 
   // Cart
@@ -255,24 +266,24 @@ export function buildOpenApiSpec() {
 
   // Shipping company
   addEndpoint("get", "/api/v1/shipping-company/me", "Shipping company", "Company profile and driver counts", true);
-  addEndpoint("patch", "/api/v1/shipping-company/me/address", "Shipping company", "Set or clear the company address", true);
+  addEndpoint("patch", "/api/v1/shipping-company/me/address", "Shipping company", "Set or clear the company address", true, updateCompanyAddressBody);
   addEndpoint("patch", "/api/v1/shipping-company/me/password", "Shipping company", "Change the company's own password (does not revoke other sessions; use POST /api/v1/auth/logout-all explicitly)", true, companyPasswordBody);
-  addEndpoint("get", "/api/v1/shipping-company/drivers", "Shipping company", "List the company's drivers", true);
-  addEndpoint("post", "/api/v1/shipping-company/drivers", "Shipping company", "Add a driver to the company", true);
+  addEndpoint("get", "/api/v1/shipping-company/drivers", "Shipping company", "List the company's drivers", true, undefined, { querySchema: companyDriversQuerySchema });
+  addEndpoint("post", "/api/v1/shipping-company/drivers", "Shipping company", "Add a driver to the company", true, createCompanyDriverBody);
   addEndpoint("get", "/api/v1/shipping-company/drivers/{id}", "Shipping company", "One driver: full data, delivered and returned counts", true);
-  addEndpoint("patch", "/api/v1/shipping-company/drivers/{id}", "Shipping company", "Update a driver's active state, availability or vehicle type", true);
-  addEndpoint("get", "/api/v1/shipping-company/orders/available", "Shipping company", "Ready orders no company has claimed yet", true);
-  addEndpoint("get", "/api/v1/shipping-company/orders", "Shipping company", "The company's own orders", true);
+  addEndpoint("patch", "/api/v1/shipping-company/drivers/{id}", "Shipping company", "Update a driver's active state, availability or vehicle type", true, updateCompanyDriverBody);
+  addEndpoint("get", "/api/v1/shipping-company/orders/available", "Shipping company", "Ready orders no company has claimed yet", true, undefined, { querySchema: availableOrdersQuerySchema });
+  addEndpoint("get", "/api/v1/shipping-company/orders", "Shipping company", "The company's own orders", true, undefined, { querySchema: companyOrdersQuerySchema });
   addEndpoint("get", "/api/v1/shipping-company/orders/{id}", "Shipping company", "Order detail with stops and store contacts", true);
-  addEndpoint("post", "/api/v1/shipping-company/orders/{id}/assign-driver", "Shipping company", "Assign one of the company's drivers to a ready order", true);
-  addEndpoint("patch", "/api/v1/shipping-company/orders/{id}/reassign-driver", "Shipping company", "Swap the driver on the company's own order before any pickup", true);
+  addEndpoint("post", "/api/v1/shipping-company/orders/{id}/assign-driver", "Shipping company", "Assign one of the company's drivers to a ready order", true, assignDriverBody);
+  addEndpoint("patch", "/api/v1/shipping-company/orders/{id}/reassign-driver", "Shipping company", "Swap the driver on the company's own order before any pickup", true, assignDriverBody);
   addEndpoint("post", "/api/v1/shipping-company/orders/{id}/confirm-collection", "Shipping company", "Record that the company received a delivered order's money", true);
   addEndpoint("get", "/api/v1/shipping-company/commission", "Shipping company", "Commission owed to the app, by week, with the claim waiting for review", true);
   addEndpoint("post", "/api/v1/shipping-company/commission/claims", "Shipping company", "Claim the whole outstanding commission as paid", true, submitCommissionClaimBody);
-  addEndpoint("get", "/api/v1/shipping-company/commission/claims", "Shipping company", "The company's commission claims", true);
-  addEndpoint("get", "/api/v1/shipping-company/stats", "Shipping company", "Sales, returns and commission owed to the app", true);
-  addEndpoint("get", "/api/v1/geo/check", "Geo", "Public check whether coordinates fall inside a supported delivery region", false, undefined, { querySchema: coordinatesQuery });
-  addEndpoint("get", "/api/v1/geo/reverse", "Geo", "Reverse geocode coordinates into city, address and service coverage status", false, undefined, { querySchema: reverseGeocodeQuery });
+  addEndpoint("get", "/api/v1/shipping-company/commission/claims", "Shipping company", "The company's commission claims", true, undefined, { querySchema: commissionClaimListQuerySchema });
+  addEndpoint("get", "/api/v1/shipping-company/stats", "Shipping company", "Sales, returns and commission owed to the app", true, undefined, { querySchema: companyStatsQuerySchema });
+  addEndpoint("get", "/api/v1/geo/check", "Geo", "Public check whether coordinates fall inside a supported delivery region and preview the auto-resolved deliveryArea", false, undefined, { querySchema: coordinatesQuery });
+  addEndpoint("get", "/api/v1/geo/reverse", "Geo", "Reverse geocode coordinates into city, address, service coverage status, and auto-resolved deliveryArea", false, undefined, { querySchema: reverseGeocodeQuery });
 
   // Admin & Shipping Manager
   addEndpoint("get", "/api/v1/admin/settings", "Admin", "Get platform settings & feature flags", true);
@@ -288,8 +299,8 @@ export function buildOpenApiSpec() {
   addEndpoint("get", "/api/v1/admin/delivery-zones", "Admin", "List delivery zones & village areas", true);
   addEndpoint("post", "/api/v1/admin/delivery-zones", "Admin", "Create delivery zone group", true, zoneBody);
   addEndpoint("patch", "/api/v1/admin/delivery-zones/{id}", "Admin", "Update delivery zone group fee", true, zoneBody.partial());
-  addEndpoint("post", "/api/v1/admin/delivery-areas", "Admin", "Create village/city area", true, areaBody);
-  addEndpoint("patch", "/api/v1/admin/delivery-areas/{id}", "Admin", "Update village/city area", true, areaBody.partial());
+  addEndpoint("post", "/api/v1/admin/delivery-areas", "Admin", "Create village/city area with coordinates, radiusMeters and optional boundaryCode", true, areaBody);
+  addEndpoint("patch", "/api/v1/admin/delivery-areas/{id}", "Admin", "Update village/city area (coordinates, radiusMeters, boundaryCode, zone or active flag)", true, areaBody.partial());
   addEndpoint("get", "/api/v1/admin/master-products", "Admin", "List master catalog products & drafts", true);
   addEndpoint("post", "/api/v1/admin/master-products", "Admin", "Create approved master product", true, masterProductBody);
   addEndpoint("post", "/api/v1/admin/master-products/{id}/approve", "Admin", "Approve Open Food Facts draft", true);

@@ -28,7 +28,6 @@ export type StoreJoinRequestStatus =
 export const VEHICLE_TYPES = {
   BICYCLE: "bicycle",
   MOTORCYCLE: "motorcycle",
-  CAR: "car",
 } as const;
 export type VehicleType = (typeof VEHICLE_TYPES)[keyof typeof VEHICLE_TYPES];
 

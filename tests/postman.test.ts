@@ -62,6 +62,17 @@ describe("dynamic Postman collection generator", () => {
     assert.ok(!paths.includes("POST /api/v1/auth/staff/login"));
     assert.ok(!paths.includes("POST /api/v1/auth/logout-all"));
 
+    const createAddress = flattenRequests(col).find(
+      (r) =>
+        r.request.method === "POST" &&
+        r.request.url.raw.endsWith("/api/v1/customer/addresses"),
+    );
+    assert.ok(createAddress?.request.body?.mode === "raw");
+    const createAddressBody = JSON.parse(createAddress.request.body.raw) as Record<string, unknown>;
+    assert.equal("areaId" in createAddressBody, false);
+    assert.ok("lat" in createAddressBody);
+    assert.ok("lng" in createAddressBody);
+
     const geoCheck = flattenRequests(col).find((r) =>
       r.request.url.raw.includes("/api/v1/geo/check"),
     );

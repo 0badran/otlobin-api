@@ -46,7 +46,14 @@ export async function uploadedFileExists(publicUrl: string | null | undefined): 
  */
 export async function saveCompressedImage(
   buffer: Buffer,
-  subFolder: "products" | "issues" | "categories" | "stores" | "drivers" | "banners" = "products",
+  subFolder:
+    | "products"
+    | "issues"
+    | "categories"
+    | "stores"
+    | "drivers"
+    | "banners"
+    | "avatars" = "products",
   options?: SaveCompressedImageOptions,
 ): Promise<string> {
   let metadata: Metadata;

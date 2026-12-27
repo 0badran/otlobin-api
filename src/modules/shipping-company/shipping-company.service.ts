@@ -323,7 +323,7 @@ export async function createCompanyDriver(
 
     const [profile] = await tx
       .insert(driverProfiles)
-      .values({ userId: user.id, vehicleType: input.vehicleType, isAvailable: false })
+      .values({ userId: user.id, vehicleType: input.vehicleType, isAvailable: true })
       .returning();
 
     return { id: user.id, name: user.name, phone: user.phone, profile };

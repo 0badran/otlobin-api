@@ -5,12 +5,21 @@ import { db } from "../../db/index.ts";
 import { otpCodes, parentOrders, users } from "../../db/schema/index.ts";
 import { disconnectUserSockets } from "../../realtime/socket.ts";
 import { sendEmailOtp } from "../../services/email.service.ts";
+import { deleteUploadedFile } from "../../services/image.service.ts";
 import { generateNumericOtp, hashOtp, verifyOtpHash } from "../../services/otp.service.ts";
 import { badRequest, conflict, notFound } from "../../utils/errors.ts";
 import { revokeActiveRefreshTokens } from "../auth/auth.service.ts";
 
 /** The purpose an email-change code is stored under, so it can never be used as a login code. */
 export const EMAIL_CHANGE_OTP_PURPOSE = "email_change";
+
+function isUniqueViolation(err: unknown): boolean {
+  if (!err || typeof err !== "object") {
+    return false;
+  }
+  const record = err as { code?: unknown; cause?: { code?: unknown } };
+  return record.code === "23505" || record.cause?.code === "23505";
+}
 
 export interface CustomerProfile {
   id: number;
@@ -51,18 +60,70 @@ export async function getCustomerProfile(customerId: number): Promise<CustomerPr
   };
 }
 
-export async function updateCustomerName(
+export interface UpdateCustomerProfileInput {
+  name?: string;
+  phone?: string | null;
+  avatarUrl?: string | null;
+}
+
+export async function updateCustomerProfile(
   customerId: number,
-  name: string,
+  input: UpdateCustomerProfileInput,
 ): Promise<CustomerProfile> {
-  const [updated] = await db
-    .update(users)
-    .set({ name, updatedAt: new Date() })
-    .where(and(eq(users.id, customerId), eq(users.role, USER_ROLES.CUSTOMER)))
-    .returning();
-  if (!updated) {
+  const [customer] = await db
+    .select()
+    .from(users)
+    .where(and(eq(users.id, customerId), eq(users.role, USER_ROLES.CUSTOMER)));
+  if (!customer) {
     throw notFound("الحساب غير موجود");
   }
+
+  const updates: Partial<typeof users.$inferInsert> = {
+    updatedAt: new Date(),
+  };
+  if (input.name !== undefined) {
+    updates.name = input.name;
+  }
+  if (input.phone !== undefined) {
+    updates.phone = input.phone;
+  }
+  if (input.avatarUrl !== undefined) {
+    updates.avatarUrl = input.avatarUrl;
+  }
+
+  try {
+    await db.transaction(async (tx) => {
+      if (input.phone !== undefined && input.phone !== null && input.phone !== customer.phone) {
+        const [taken] = await tx
+          .select({ id: users.id })
+          .from(users)
+          .where(eq(users.phone, input.phone))
+          .for("update");
+        if (taken && taken.id !== customerId) {
+          throw conflict("رقم الهاتف هذا مستخدم في حساب آخر", "PHONE_TAKEN");
+        }
+      }
+
+      await tx
+        .update(users)
+        .set(updates)
+        .where(and(eq(users.id, customerId), eq(users.role, USER_ROLES.CUSTOMER)));
+    });
+  } catch (err) {
+    if (isUniqueViolation(err)) {
+      throw conflict("رقم الهاتف هذا مستخدم في حساب آخر", "PHONE_TAKEN");
+    }
+    throw err;
+  }
+
+  if (
+    input.avatarUrl !== undefined &&
+    customer.avatarUrl &&
+    customer.avatarUrl !== input.avatarUrl
+  ) {
+    await deleteUploadedFile(customer.avatarUrl).catch(() => {});
+  }
+
   return getCustomerProfile(customerId);
 }
 
@@ -164,6 +225,40 @@ export async function confirmEmailChange(
   });
 
   return getCustomerProfile(customerId);
+}
+
+/**
+ * Changes the customer's password, or sets an initial password for OAuth accounts that do not have
+ * one yet. Customers have a single active session (MULTI_DEVICE_ROLES excludes customer), so the
+ * current session stays active after the update.
+ */
+export async function changeCustomerPassword(
+  customerId: number,
+  input: { currentPassword?: string; newPassword: string },
+): Promise<void> {
+  const [customer] = await db
+    .select()
+    .from(users)
+    .where(and(eq(users.id, customerId), eq(users.role, USER_ROLES.CUSTOMER)));
+  if (!customer) {
+    throw notFound("الحساب غير موجود");
+  }
+
+  if (customer.passwordHash) {
+    if (!input.currentPassword) {
+      throw badRequest("يرجى إدخال كلمة المرور الحالية", "CURRENT_PASSWORD_REQUIRED");
+    }
+    const matches = await bcrypt.compare(input.currentPassword, customer.passwordHash);
+    if (!matches) {
+      throw badRequest("كلمة المرور الحالية غير صحيحة", "INVALID_PASSWORD");
+    }
+  }
+
+  const passwordHash = await bcrypt.hash(input.newPassword, 10);
+  await db
+    .update(users)
+    .set({ passwordHash, hasDefaultPassword: false, updatedAt: new Date() })
+    .where(eq(users.id, customerId));
 }
 
 /**

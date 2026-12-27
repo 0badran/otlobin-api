@@ -35,6 +35,7 @@ import {
   rejectCommissionClaim,
 } from "../../services/commission-claims.service.ts";
 import { sendStoreJoinDecisionEmail } from "../../services/email.service.ts";
+import { reverseGeocode } from "../../services/geocoding.service.ts";
 import { deleteUploadedFile, saveCompressedImage } from "../../services/image.service.ts";
 import { notifyDriverAssigned } from "../../services/notification.service.ts";
 import {
@@ -88,6 +89,9 @@ adminOperationsRouter.post(
       body.ownerPassword === undefined || body.ownerPassword === body.ownerPhone;
     const resolvedOwnerName = (body.ownerName ?? body.name).slice(0, 120);
 
+    const resolvedAddressText =
+      body.addressText ?? (await reverseGeocode(body.lat, body.lng))?.addressText ?? null;
+
     const created = await db.transaction(async (tx) => {
       const [store] = await tx
         .insert(stores)
@@ -96,7 +100,7 @@ adminOperationsRouter.post(
           name: body.name,
           phone: body.phone,
           email: body.email ?? null,
-          addressText: body.addressText ?? null,
+          addressText: resolvedAddressText,
           lat: body.lat,
           lng: body.lng,
           isApproved: body.isApproved,
@@ -187,6 +191,22 @@ adminOperationsRouter.post(
     const body = (req.body ?? {}) as z.infer<typeof approveStoreJoinRequestBody>;
     const now = new Date();
 
+    const [previewRequest] = await db
+      .select({
+        status: storeJoinRequests.status,
+        addressText: storeJoinRequests.addressText,
+        lat: storeJoinRequests.lat,
+        lng: storeJoinRequests.lng,
+      })
+      .from(storeJoinRequests)
+      .where(eq(storeJoinRequests.id, requestId));
+    const fallbackAddressText =
+      previewRequest &&
+      previewRequest.status === STORE_JOIN_REQUEST_STATUSES.PENDING &&
+      !previewRequest.addressText
+        ? ((await reverseGeocode(previewRequest.lat, previewRequest.lng))?.addressText ?? null)
+        : null;
+
     const result = await db.transaction(async (tx) => {
       const [joinRequest] = await tx
         .select()
@@ -219,7 +239,7 @@ adminOperationsRouter.post(
           name: joinRequest.name,
           phone: joinRequest.phone,
           email: joinRequest.email,
-          addressText: joinRequest.addressText,
+          addressText: joinRequest.addressText ?? fallbackAddressText,
           lat: joinRequest.lat,
           lng: joinRequest.lng,
           isApproved: true,

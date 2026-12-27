@@ -18,6 +18,7 @@ import {
 import { authAttemptLimiter } from "../../middlewares/rate-limit.middleware.ts";
 import { validate } from "../../middlewares/validate.middleware.ts";
 import { notifyAdminsStoreJoinRequest } from "../../services/notification.service.ts";
+import { reverseGeocode } from "../../services/geocoding.service.ts";
 import { isStoreCurrentlyOpen } from "../../services/store-hours.service.ts";
 import { badRequest, conflict, notFound } from "../../utils/errors.ts";
 import {
@@ -75,6 +76,9 @@ storePublicRouter.post(
     const hasDefaultPassword =
       body.ownerPassword === undefined || body.ownerPassword === body.ownerPhone;
 
+    const resolvedAddressText =
+      body.addressText ?? (await reverseGeocode(body.lat, body.lng))?.addressText ?? null;
+
     const [created] = await db
       .insert(storeJoinRequests)
       .values({
@@ -82,7 +86,7 @@ storePublicRouter.post(
         name: body.name,
         phone: body.phone,
         email: body.email ?? null,
-        addressText: body.addressText ?? null,
+        addressText: resolvedAddressText,
         lat: body.lat,
         lng: body.lng,
         ownerName: body.ownerName ?? null,

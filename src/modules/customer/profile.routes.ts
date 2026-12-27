@@ -6,19 +6,24 @@ import {
   authAttemptLimiter,
   otpSendLimiter,
 } from "../../middlewares/rate-limit.middleware.ts";
+import { imageUpload } from "../../middlewares/upload.middleware.ts";
 import { validate } from "../../middlewares/validate.middleware.ts";
+import { deleteUploadedFile, saveCompressedImage } from "../../services/image.service.ts";
+import { badRequest } from "../../utils/errors.ts";
 import {
   closeAccountBody,
+  customerPasswordBody,
   customerProfilePatchBody,
   emailChangeRequestBody,
   emailChangeVerifyBody,
 } from "./customer.schema.ts";
 import {
+  changeCustomerPassword,
   closeCustomerAccount,
   confirmEmailChange,
   getCustomerProfile,
   requestEmailChange,
-  updateCustomerName,
+  updateCustomerProfile,
 } from "./profile.service.ts";
 
 export const customerProfileRouter = Router();
@@ -31,10 +36,36 @@ customerProfileRouter.get("/me", async (req, res) => {
 
 customerProfileRouter.patch(
   "/me",
+  imageUpload.single("avatar"),
+  (req, _res, next) => {
+    req.body = req.body ?? {};
+    next();
+  },
   validate({ body: customerProfilePatchBody }),
   async (req, res) => {
-    const { name } = req.body as z.infer<typeof customerProfilePatchBody>;
-    res.json({ customer: await updateCustomerName(req.user!.id, name) });
+    const body = req.body as z.infer<typeof customerProfilePatchBody>;
+    if (body.name === undefined && body.phone === undefined && !req.file) {
+      throw badRequest("لا توجد بيانات لتحديثها", "NOTHING_TO_UPDATE");
+    }
+
+    let avatarUrl: string | undefined;
+    if (req.file) {
+      avatarUrl = await saveCompressedImage(req.file.buffer, "avatars");
+    }
+
+    try {
+      const customer = await updateCustomerProfile(req.user!.id, {
+        ...(body.name !== undefined ? { name: body.name } : {}),
+        ...(body.phone !== undefined ? { phone: body.phone } : {}),
+        ...(avatarUrl !== undefined ? { avatarUrl } : {}),
+      });
+      res.json({ customer });
+    } catch (err) {
+      if (avatarUrl) {
+        await deleteUploadedFile(avatarUrl).catch(() => {});
+      }
+      throw err;
+    }
   },
 );
 
@@ -61,6 +92,25 @@ customerProfileRouter.post(
     const { email, code } = req.body as z.infer<typeof emailChangeVerifyBody>;
     const customer = await confirmEmailChange(req.user!.id, email, code);
     res.status(200).json({ customer });
+  },
+);
+
+/**
+ * Change password (requires currentPassword when hasPassword is true) or set an initial password
+ * for OAuth accounts (Google/Apple). The customer's single active session remains valid.
+ */
+customerProfileRouter.patch(
+  "/me/password",
+  authAttemptLimiter,
+  validate({ body: customerPasswordBody }),
+  async (req, res) => {
+    const body = req.body as z.infer<typeof customerPasswordBody>;
+    await changeCustomerPassword(req.user!.id, body);
+    res.status(200).json({
+      message: "تم تحديث كلمة المرور بنجاح",
+      requiresRelogin: false,
+      hasPassword: true,
+    });
   },
 );
 

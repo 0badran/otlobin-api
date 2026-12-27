@@ -21,6 +21,8 @@ export interface AddressSnapshot {
   areaName: string;
   zoneId: number;
   zoneName: string;
+  areaMatchType?: "direct" | "nearest";
+  areaDistanceMeters?: number;
   label: string;
   street: string;
   building?: string | null;

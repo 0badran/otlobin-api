@@ -1,5 +1,5 @@
 import bcrypt from "bcryptjs";
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { db, pool } from "./index.ts";
 import {
   deliveryAreas,
@@ -16,6 +16,84 @@ import {
   UNIT_TYPES,
   USER_ROLES,
 } from "../config/constants.ts";
+
+export interface SeedAreaSpec {
+  name: string;
+  lat: number;
+  lng: number;
+  radiusMeters: number;
+  boundaryCode?: string | null;
+}
+
+export const INITIAL_DELIVERY_ZONE_SPECS: Array<{
+  name: string;
+  baseDeliveryFeePiasters: number;
+  areas: SeedAreaSpec[];
+}> = [
+  {
+    name: "مدينة نبروه",
+    baseDeliveryFeePiasters: 1500,
+    areas: [
+      {
+        name: "مدينة نبروه",
+        lat: 31.0949754,
+        lng: 31.3035054,
+        radiusMeters: 1200,
+        boundaryCode: "nabroh_city",
+      },
+    ],
+  },
+  {
+    name: "قرى مركز نبروه — النطاق الأول",
+    baseDeliveryFeePiasters: 4000,
+    areas: [
+      { name: "كفر الجنينة البحري", lat: 31.0829115, lng: 31.3033742, radiusMeters: 1000 },
+      { name: "درين", lat: 31.0954453, lng: 31.2674074, radiusMeters: 1000 },
+      { name: "العزبة الحمراء", lat: 31.0998836, lng: 31.3188398, radiusMeters: 1000 },
+    ],
+  },
+  {
+    name: "قرى مركز نبروه — النطاق الثاني",
+    baseDeliveryFeePiasters: 5000,
+    areas: [
+      { name: "الطيبة", lat: 31.1337509, lng: 31.3140479, radiusMeters: 1000 },
+      { name: "الدروتين", lat: 31.1268683, lng: 31.3309485, radiusMeters: 1000 },
+      { name: "نشا", lat: 31.1067534, lng: 31.2881498, radiusMeters: 1000 },
+      { name: "كفر الحصة", lat: 31.0747868, lng: 31.2831089, radiusMeters: 1000 },
+      { name: "كفر بهوت", lat: 31.1363343, lng: 31.3281397, radiusMeters: 1000 },
+      { name: "طبنوها", lat: 31.1395445, lng: 31.3128231, radiusMeters: 1000 },
+      { name: "سرسق", lat: 31.0726149, lng: 31.333553, radiusMeters: 1000 },
+    ],
+  },
+  {
+    name: "قرى مركز نبروه — النطاق الثالث",
+    baseDeliveryFeePiasters: 6000,
+    areas: [
+      { name: "تيرة", lat: 31.0912354, lng: 31.2396074, radiusMeters: 1000 },
+      { name: "كفر الأبحر", lat: 31.1238507, lng: 31.2384424, radiusMeters: 1000 },
+    ],
+  },
+  {
+    name: "قرى مركز نبروه — النطاق الرابع",
+    baseDeliveryFeePiasters: 7000,
+    areas: [
+      { name: "طنيخ", lat: 31.0587502, lng: 31.2717741, radiusMeters: 1000 },
+      { name: "أبستو", lat: 31.0752233, lng: 31.2391091, radiusMeters: 1000 },
+    ],
+  },
+  {
+    name: "قرى مركز نبروه — النطاق الخامس",
+    baseDeliveryFeePiasters: 8000,
+    areas: [
+      { name: "بهوت", lat: 31.1705834, lng: 31.3304838, radiusMeters: 1000 },
+      { name: "ميت عباد", lat: 31.06694, lng: 31.24917, radiusMeters: 1000 },
+      { name: "بانوب", lat: 31.0603531, lng: 31.2401835, radiusMeters: 1000 },
+      { name: "كفر الدكروري", lat: 31.062346, lng: 31.2509227, radiusMeters: 1000 },
+      { name: "أفنيش", lat: 31.0592969, lng: 31.248935, radiusMeters: 1000 },
+      { name: "الخازندار", lat: 31.1999287, lng: 31.3472504, radiusMeters: 1000 },
+    ],
+  },
+];
 
 /**
  * Seeds initial platform settings, Nabroh/village delivery zones, the 4 starter categories,
@@ -44,65 +122,7 @@ export async function seedDatabase(): Promise<void> {
 
   const existingZones = await db.select().from(deliveryZones);
   if (existingZones.length === 0) {
-    const zoneSpecs = [
-      {
-        name: "مدينة نبروه",
-        baseDeliveryFeePiasters: 1500,
-        areas: [{ name: "مدينة نبروه" }],
-      },
-      {
-        name: "قرى مركز نبروه — النطاق الأول",
-        baseDeliveryFeePiasters: 4000,
-        areas: [
-          { name: "كفر الجنينة البحري" },
-          { name: "درين" },
-          { name: "العزبة الحمراء" },
-        ],
-      },
-      {
-        name: "قرى مركز نبروه — النطاق الثاني",
-        baseDeliveryFeePiasters: 5000,
-        areas: [
-          { name: "الطيبة" },
-          { name: "الدروتين" },
-          { name: "نشا" },
-          { name: "كفر الحصة" },
-          { name: "كفر بهوت" },
-          { name: "طبنوها" },
-          { name: "سرسق" },
-        ],
-      },
-      {
-        name: "قرى مركز نبروه — النطاق الثالث",
-        baseDeliveryFeePiasters: 6000,
-        areas: [
-          { name: "تيرة" },
-          { name: "كفر الأبحر" },
-        ],
-      },
-      {
-        name: "قرى مركز نبروه — النطاق الرابع",
-        baseDeliveryFeePiasters: 7000,
-        areas: [
-          { name: "طنيخ" },
-          { name: "أبستو" },
-        ],
-      },
-      {
-        name: "قرى مركز نبروه — النطاق الخامس",
-        baseDeliveryFeePiasters: 8000,
-        areas: [
-          { name: "بهوت" },
-          { name: "ميت عباد" },
-          { name: "بانوب" },
-          { name: "كفر الدكروري" },
-          { name: "أفنيش" },
-          { name: "الخازندار" },
-        ],
-      },
-    ];
-
-    for (const spec of zoneSpecs) {
+    for (const spec of INITIAL_DELIVERY_ZONE_SPECS) {
       const [zone] = await db
         .insert(deliveryZones)
         .values({
@@ -115,8 +135,33 @@ export async function seedDatabase(): Promise<void> {
         spec.areas.map((area) => ({
           deliveryZoneId: zone.id,
           name: area.name,
+          lat: area.lat,
+          lng: area.lng,
+          radiusMeters: area.radiusMeters,
+          boundaryCode: area.boundaryCode ?? null,
         })),
       );
+    }
+  } else {
+    for (const spec of INITIAL_DELIVERY_ZONE_SPECS) {
+      for (const area of spec.areas) {
+        await db
+          .update(deliveryAreas)
+          .set({
+            lat: area.lat,
+            lng: area.lng,
+            radiusMeters: area.radiusMeters,
+            ...(area.boundaryCode ? { boundaryCode: area.boundaryCode } : {}),
+          })
+          .where(and(eq(deliveryAreas.name, area.name), isNull(deliveryAreas.lat)));
+
+        if (area.boundaryCode) {
+          await db
+            .update(deliveryAreas)
+            .set({ boundaryCode: area.boundaryCode })
+            .where(and(eq(deliveryAreas.name, area.name), isNull(deliveryAreas.boundaryCode)));
+        }
+      }
     }
   }
 

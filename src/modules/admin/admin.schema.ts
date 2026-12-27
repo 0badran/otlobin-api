@@ -88,6 +88,10 @@ export const zoneBody = z.object({
 export const areaBody = z.object({
   deliveryZoneId: z.number().int().positive(),
   name: z.string().trim().min(2).max(120),
+  lat: latSchema,
+  lng: lngSchema,
+  radiusMeters: z.number().int().min(100).max(20000).default(1000),
+  boundaryCode: z.string().trim().min(2).max(64).nullable().optional(),
   isActive: z.boolean().default(true),
 });
 

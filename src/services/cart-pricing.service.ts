@@ -5,8 +5,6 @@ import {
   addresses,
   cartItems,
   carts,
-  deliveryAreas,
-  deliveryZones,
   parentOrders,
   platformSettings,
   productImages,
@@ -16,6 +14,12 @@ import {
   stores,
   users,
 } from "../db/schema/index.ts";
+import {
+  tryResolveDeliveryAreaByCoords,
+  type AreaMatchType,
+  type ResolvedDeliveryArea,
+} from "./delivery-area-resolver.service.ts";
+import { OUT_OF_COVERAGE_MESSAGE } from "./service-area.service.ts";
 import {
   computeCommissionPiasters,
   computeDeliveryFees,
@@ -112,10 +116,13 @@ export interface CartPreviewResult {
     areaName: string | null;
     zoneId: number | null;
     zoneName: string | null;
+    areaMatchType: AreaMatchType;
+    areaDistanceMeters: number;
     baseDeliveryFeePiasters: number;
     extraStopsFeePiasters: number;
     totalDeliveryFeePiasters: number;
   } | null;
+  deliveryCoverageError: string | null;
   appliedDebtPiasters: number;
   totalCustomerDuePiasters: number;
   totalDriverPayStoresPiasters: number;
@@ -138,6 +145,7 @@ export async function buildCartPreview(
   executor: DbOrTx,
   customerId: number,
   addressId?: number,
+  preResolvedDeliveryArea?: ResolvedDeliveryArea,
 ): Promise<CartPreviewResult> {
   const settings = await getPlatformSettingsRow(executor);
   const [user] = await executor.select().from(users).where(eq(users.id, customerId));
@@ -285,6 +293,7 @@ export async function buildCartPreview(
   const totalDriverPayStoresPiasters = subtotalPiasters - totalPlatformCommissionPiasters;
 
   let deliveryFeeBreakdown: CartPreviewResult["deliveryFeeBreakdown"] = null;
+  let deliveryCoverageError: string | null = null;
   if (stopsCount > 0) {
     let targetAddress = undefined;
     if (addressId) {
@@ -305,27 +314,31 @@ export async function buildCartPreview(
     }
 
     if (targetAddress) {
-      const [areaRow] = await executor
-        .select({ area: deliveryAreas, zone: deliveryZones })
-        .from(deliveryAreas)
-        .innerJoin(deliveryZones, eq(deliveryAreas.deliveryZoneId, deliveryZones.id))
-        .where(eq(deliveryAreas.id, targetAddress.areaId));
+      const resolvedArea =
+        preResolvedDeliveryArea ??
+        (await tryResolveDeliveryAreaByCoords(executor, targetAddress.lat, targetAddress.lng))
+          ?.deliveryArea ??
+        null;
 
-      if (areaRow) {
+      if (resolvedArea) {
         const extraFee =
-          areaRow.zone.extraStoreFeePiastersOverride ?? settings.extraStoreFeePiasters;
+          resolvedArea.extraStoreFeePiastersOverride ?? settings.extraStoreFeePiasters;
         const fees = computeDeliveryFees(
           stopsCount,
-          areaRow.zone.baseDeliveryFeePiasters,
+          resolvedArea.baseDeliveryFeePiasters,
           extraFee,
         );
         deliveryFeeBreakdown = {
-          areaId: areaRow.area.id,
-          areaName: areaRow.area.name,
-          zoneId: areaRow.zone.id,
-          zoneName: areaRow.zone.name,
+          areaId: resolvedArea.areaId,
+          areaName: resolvedArea.areaName,
+          zoneId: resolvedArea.zoneId,
+          zoneName: resolvedArea.zoneName,
+          areaMatchType: resolvedArea.matchType,
+          areaDistanceMeters: resolvedArea.distanceMeters,
           ...fees,
         };
+      } else {
+        deliveryCoverageError = OUT_OF_COVERAGE_MESSAGE;
       }
     }
   }
@@ -354,6 +367,7 @@ export async function buildCartPreview(
     stopsCount,
     subtotalPiasters,
     deliveryFeeBreakdown,
+    deliveryCoverageError,
     appliedDebtPiasters,
     totalCustomerDuePiasters,
     totalDriverPayStoresPiasters,

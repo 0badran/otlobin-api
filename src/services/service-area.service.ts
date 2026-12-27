@@ -15,11 +15,11 @@ export interface ServiceCoverageResult {
   message: string | null;
 }
 
-type Position = [number, number];
-type LinearRing = Position[];
-type PolygonCoords = LinearRing[];
-type MultiPolygonCoords = PolygonCoords[];
-type BoundingBox = [minLng: number, minLat: number, maxLng: number, maxLat: number];
+export type Position = [number, number];
+export type LinearRing = Position[];
+export type PolygonCoords = LinearRing[];
+export type MultiPolygonCoords = PolygonCoords[];
+export type BoundingBox = [minLng: number, minLat: number, maxLng: number, maxLat: number];
 
 interface RegionFeature {
   type: "Feature";
@@ -40,7 +40,7 @@ interface IndexedRegion {
   bbox: BoundingBox;
 }
 
-function isValidPosition(pos: unknown): pos is Position {
+export function isValidPosition(pos: unknown): pos is Position {
   return (
     Array.isArray(pos) &&
     pos.length >= 2 &&
@@ -51,7 +51,7 @@ function isValidPosition(pos: unknown): pos is Position {
   );
 }
 
-function computeBbox(polygons: PolygonCoords[]): BoundingBox {
+export function computeBbox(polygons: PolygonCoords[]): BoundingBox {
   let minLng = Infinity;
   let minLat = Infinity;
   let maxLng = -Infinity;
@@ -163,7 +163,7 @@ function isPointInRing(lng: number, lat: number, ring: LinearRing): boolean {
   return inside;
 }
 
-function isPointInPolygon(lng: number, lat: number, polygon: PolygonCoords): boolean {
+export function isPointInPolygon(lng: number, lat: number, polygon: PolygonCoords): boolean {
   const [outerRing, ...holes] = polygon;
   if (!outerRing || !isPointInRing(lng, lat, outerRing)) {
     return false;

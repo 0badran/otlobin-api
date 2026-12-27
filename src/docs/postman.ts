@@ -1,7 +1,7 @@
 import { BRAND_NAME } from "../config/constants.ts";
 import { buildOpenApiSpec } from "./openapi.ts";
 
-export type PostmanAudience = "customer" | "store";
+export type PostmanAudience = "customer" | "store" | "shipping-company";
 
 type OpenApiSpec = ReturnType<typeof buildOpenApiSpec>;
 type JsonSchema = {
@@ -158,6 +158,16 @@ const STORE_FOLDER_ORDER = [
   "05 - Returns, Stats & Notifications",
 ] as const;
 
+const SHIPPING_COMPANY_FOLDER_ORDER = [
+  "00 - System & Geo",
+  "01 - Auth (Shipping Company)",
+  "02 - Company Profile",
+  "03 - Drivers Management",
+  "04 - Orders & Dispatch",
+  "05 - Commission & Stats",
+  "06 - Notifications",
+] as const;
+
 const FIELD_EXAMPLES: Record<string, unknown> = {
   email: "user@example.com",
   phone: "01012345678",
@@ -184,8 +194,12 @@ const FIELD_EXAMPLES: Record<string, unknown> = {
   apartment: "5",
   landmark: "بجوار المسجد",
   addressText: "نبروه - شارع البحر",
+  city: "نبروه",
   description: "وصف مختصر",
   notes: "ملاحظة اختيارية",
+  referenceNote: "تحويل فودافون كاش رقم 123456",
+  vehicleType: "motorcycle",
+  driverId: 1,
   reason: "نفاد الكمية",
   barcode: "6221000000001",
   existingImageUrl: "/uploads/products/example.webp",
@@ -196,7 +210,6 @@ const FIELD_EXAMPLES: Record<string, unknown> = {
   pricePiasters: 5000,
   discountValue: 10,
   quantity: 1,
-  areaId: 1,
   categoryId: 1,
   subCategoryId: 1,
   addressId: 1,
@@ -285,6 +298,37 @@ function resolveStoreFolder(path: string, tag: string): string | null {
   return null;
 }
 
+function resolveShippingCompanyFolder(path: string, tag: string): string | null {
+  if (path === "/health" || tag === "Geo") return "00 - System & Geo";
+  if (
+    path === "/api/v1/auth/staff/login" ||
+    path === "/api/v1/auth/logout-all" ||
+    SHARED_AUTH_PATHS.has(path) ||
+    path === "/api/v1/shipping-company/me/password"
+  ) {
+    return "01 - Auth (Shipping Company)";
+  }
+  if (tag === "Notifications") return "06 - Notifications";
+  if (tag === "Shipping company") {
+    if (path.startsWith("/api/v1/shipping-company/me")) {
+      return "02 - Company Profile";
+    }
+    if (path.startsWith("/api/v1/shipping-company/drivers")) {
+      return "03 - Drivers Management";
+    }
+    if (path.startsWith("/api/v1/shipping-company/orders")) {
+      return "04 - Orders & Dispatch";
+    }
+    if (
+      path.startsWith("/api/v1/shipping-company/commission") ||
+      path === "/api/v1/shipping-company/stats"
+    ) {
+      return "05 - Commission & Stats";
+    }
+  }
+  return null;
+}
+
 function generateSampleValue(schema: JsonSchema | undefined, key?: string, depth = 0): unknown {
   if (!schema || depth > 5) return null;
 
@@ -368,6 +412,7 @@ function pathParamToVariable(path: string, paramName: string): string {
   if (path.includes("/variants/")) return "{{variantId}}";
   if (path.includes("/sub-categories/")) return "{{subCategoryId}}";
   if (path.includes("/addresses/")) return "{{addressId}}";
+  if (path.includes("/drivers/")) return "{{driverId}}";
   if (path.includes("/orders/")) return "{{orderId}}";
   if (path.includes("/notifications/")) return "{{notificationId}}";
   return "{{id}}";
@@ -445,6 +490,13 @@ function buildRequestBody(
         src: [],
         description: "Optional issue evidence photo (max 5MB, compressed to WebP)",
       });
+    } else if (openApiPath === "/api/v1/customer/me") {
+      formdata.push({
+        key: "avatar",
+        type: "file",
+        src: [],
+        description: "Optional customer profile photo (max 5MB, compressed to WebP)",
+      });
     }
     return {
       headers: [],
@@ -501,6 +553,19 @@ function buildVariables(audience: PostmanAudience, baseUrl: string): PostmanVari
       { key: "productId", value: "1", type: "string" },
       { key: "addressId", value: "1", type: "string" },
       { key: "itemId", value: "1", type: "string" },
+      { key: "orderId", value: "1", type: "string" },
+      { key: "notificationId", value: "1", type: "string" },
+    ];
+  }
+
+  if (audience === "shipping-company") {
+    return [
+      { key: "baseUrl", value: baseUrl, type: "string" },
+      { key: "accessToken", value: "", type: "string" },
+      { key: "refreshToken", value: "", type: "string" },
+      { key: "companyPhone", value: "01012345678", type: "string" },
+      { key: "companyPassword", value: "01012345678", type: "string" },
+      { key: "driverId", value: "1", type: "string" },
       { key: "orderId", value: "1", type: "string" },
       { key: "notificationId", value: "1", type: "string" },
     ];
@@ -587,6 +652,17 @@ const RESPONSE_EXAMPLES: Record<string, ExampleSpec[]> = {
         supported: true,
         region: { code: "nabroh", name: "مركز نبروه" },
         message: null,
+        deliveryArea: {
+          id: 7,
+          name: "نشا",
+          displayName: "بالقرب من نشا",
+          zoneId: 3,
+          zoneName: "قرى مركز نبروه — النطاق الثاني",
+          matchType: "nearest",
+          distanceMeters: 1650,
+          baseDeliveryFeePiasters: 5000,
+          extraStoreFeePiasters: 1000,
+        },
       },
     },
     {
@@ -599,6 +675,7 @@ const RESPONSE_EXAMPLES: Record<string, ExampleSpec[]> = {
         supported: false,
         region: null,
         message: "المنطقة الحالية غير مدعومة حالياً في خدمة التوصيل",
+        deliveryArea: null,
       },
     },
   ],
@@ -608,14 +685,25 @@ const RESPONSE_EXAMPLES: Record<string, ExampleSpec[]> = {
       code: 200,
       status: "OK",
       body: {
-        lat: 31.119,
-        lng: 31.298,
+        lat: 31.095,
+        lng: 31.3035,
         resolved: true,
         city: "نبروه",
         addressText: "شارع الجمهورية، نبروه، الدقهلية",
         supported: true,
         region: { code: "nabroh", name: "مركز نبروه" },
         coverageMessage: null,
+        deliveryArea: {
+          id: 1,
+          name: "مدينة نبروه",
+          displayName: "مدينة نبروه",
+          zoneId: 1,
+          zoneName: "مدينة نبروه",
+          matchType: "direct",
+          distanceMeters: 3,
+          baseDeliveryFeePiasters: 1500,
+          extraStoreFeePiasters: 1000,
+        },
       },
     },
   ],
@@ -800,6 +888,19 @@ function buildDescription(audience: PostmanAudience): string {
     ].join("\n");
   }
 
+  if (audience === "shipping-company") {
+    return [
+      `Shipping Company (shipping_company) API collection for ${BRAND_NAME} shipping dashboard / app.`,
+      "",
+      ...common,
+      `- Multi-device: Shipping company accounts support concurrent devices. Use POST /api/v1/auth/logout-all (with password) to sign out other devices.`,
+      `- Timezone: Date filters (from/to) and weekly commission summaries use Africa/Cairo.`,
+      `- Driver accounts: Newly created drivers start with their phone number as the default password (\`hasDefaultPassword: true\`).`,
+      `- Reassignment: Orders can only be reassigned while in \`driver_assigned\` or \`in_pickup\` before any stop is picked up (\`canReassign\`).`,
+      `- Commission claims: The server calculates the full outstanding balance from the ledger; only one \`pending\` claim is allowed at a time.`,
+    ].join("\n");
+  }
+
   return [
     `Store-only (store_user) API collection for ${BRAND_NAME} store app / dashboard.`,
     "",
@@ -861,7 +962,12 @@ export function buildPostmanCollection(
 ): PostmanCollection {
   const spec = options?.spec ?? buildOpenApiSpec();
   const baseUrl = (options?.baseUrl ?? "http://localhost:4000").replace(/\/+$/, "");
-  const folderOrder = audience === "customer" ? CUSTOMER_FOLDER_ORDER : STORE_FOLDER_ORDER;
+  const folderOrder =
+    audience === "customer"
+      ? CUSTOMER_FOLDER_ORDER
+      : audience === "store"
+        ? STORE_FOLDER_ORDER
+        : SHIPPING_COMPANY_FOLDER_ORDER;
   const folderMap = new Map<string, PostmanRequestItem[]>(
     folderOrder.map((name) => [name, []]),
   );
@@ -875,7 +981,9 @@ export function buildPostmanCollection(
       const folderName =
         audience === "customer"
           ? resolveCustomerFolder(path, tag)
-          : resolveStoreFolder(path, tag);
+          : audience === "store"
+            ? resolveStoreFolder(path, tag)
+            : resolveShippingCompanyFolder(path, tag);
       if (!folderName) continue;
 
       const list = folderMap.get(folderName) ?? [];
@@ -889,11 +997,15 @@ export function buildPostmanCollection(
       _postman_id:
         audience === "customer"
           ? "6792db43-a71a-4e78-84e0-dd416bbf91fd"
-          : "2801670f-d8cc-4291-b45a-129b4a40de8b",
+          : audience === "store"
+            ? "2801670f-d8cc-4291-b45a-129b4a40de8b"
+            : "9b4f3e2c-7d14-4c8b-a6f2-51e8d3c904ab",
       name:
         audience === "customer"
           ? `${BRAND_NAME} — Customer Mobile API`
-          : `${BRAND_NAME} — Store API`,
+          : audience === "store"
+            ? `${BRAND_NAME} — Store API`
+            : `${BRAND_NAME} — Shipping Company API`,
       description: buildDescription(audience),
       schema: "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     },

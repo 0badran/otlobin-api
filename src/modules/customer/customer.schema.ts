@@ -7,11 +7,11 @@ import {
   lngSchema,
   numericInput,
   otpCodeSchema,
+  passwordSchema,
   positiveIntIdSchema,
 } from "../../utils/validation.ts";
 
 export const addressBody = z.object({
-  areaId: positiveIntIdSchema,
   label: z.string().trim().min(1).max(60),
   street: z.string().trim().min(2).max(255),
   building: z.string().trim().max(60).optional(),
@@ -25,7 +25,9 @@ export const addressBody = z.object({
   isDefault: z.boolean().optional().default(false),
 });
 
-export const addressPatchBody = addressBody.partial();
+export const addressPatchBody = addressBody.partial().extend({
+  isDefault: z.boolean().optional(),
+});
 
 export const customerIdParam = idParamSchema();
 
@@ -85,7 +87,8 @@ export const globalSearchQuery = z.object({
 });
 
 export const customerProfilePatchBody = z.object({
-  name: z.string().trim().min(2).max(120),
+  name: z.string().trim().min(2).max(120).optional(),
+  phone: egyptPhoneSchema.nullable().optional(),
 });
 
 export const emailChangeRequestBody = z.object({
@@ -95,6 +98,11 @@ export const emailChangeRequestBody = z.object({
 export const emailChangeVerifyBody = z.object({
   email: emailSchema,
   code: otpCodeSchema(6, "يجب أن يتكون الرمز من 6 أرقام"),
+});
+
+export const customerPasswordBody = z.object({
+  currentPassword: z.string().min(1).max(100).optional(),
+  newPassword: passwordSchema,
 });
 
 export const closeAccountBody = z.object({

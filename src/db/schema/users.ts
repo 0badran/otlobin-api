@@ -141,7 +141,7 @@ export const driverProfiles = pgTable("driver_profiles", {
     .unique()
     .references(() => users.id, { onDelete: "cascade" }),
   vehicleType: varchar("vehicle_type", { length: 30 }).notNull().default("motorcycle"),
-  isAvailable: boolean("is_available").notNull().default(false),
+  isAvailable: boolean("is_available").notNull().default(true),
   currentLat: doublePrecision("current_lat"),
   currentLng: doublePrecision("current_lng"),
   lastLocationAt: timestamp("last_location_at", { withTimezone: true }),

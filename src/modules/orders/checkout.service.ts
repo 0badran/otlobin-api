@@ -13,8 +13,6 @@ import {
   addresses,
   cartItems,
   carts,
-  deliveryAreas,
-  deliveryZones,
   orderItems,
   orderStatusHistory,
   orderStops,
@@ -24,6 +22,7 @@ import {
   users,
 } from "../../db/schema/index.ts";
 import { buildCartPreview, getPlatformSettingsRow } from "../../services/cart-pricing.service.ts";
+import { resolveDeliveryAreaByCoords } from "../../services/delivery-area-resolver.service.ts";
 import {
   customerItemView,
   customerOrderView,
@@ -169,24 +168,30 @@ export async function checkoutCustomerOrder(
         throw forbidden("الدفع عند الاستلام غير متاح لهذا الحساب", "COD_BLOCKED");
       }
 
-      const [addrRow] = await tx
-        .select({ address: addresses, area: deliveryAreas, zone: deliveryZones })
+      const [address] = await tx
+        .select()
         .from(addresses)
-        .innerJoin(deliveryAreas, eq(addresses.areaId, deliveryAreas.id))
-        .innerJoin(deliveryZones, eq(deliveryAreas.deliveryZoneId, deliveryZones.id))
         .where(and(eq(addresses.id, addressId), eq(addresses.userId, customerId)));
 
-      if (!addrRow || !addrRow.area.isActive || !addrRow.zone.isActive) {
+      if (!address) {
         throw badRequest("عنوان التوصيل غير صالح أو خارج نطاق التغطية", "INVALID_ADDRESS");
       }
-      if (!addrRow.address.phone) {
+      if (!address.phone) {
         throw badRequest(
           "يرجى إضافة رقم هاتف على عنوان التوصيل",
           "ADDRESS_PHONE_REQUIRED",
         );
       }
 
-      const preview = await buildCartPreview(tx, customerId, addressId);
+      const { deliveryArea } = await resolveDeliveryAreaByCoords(tx, address.lat, address.lng);
+      if (address.areaId !== deliveryArea.areaId) {
+        await tx
+          .update(addresses)
+          .set({ areaId: deliveryArea.areaId })
+          .where(and(eq(addresses.id, address.id), eq(addresses.userId, customerId)));
+      }
+
+      const preview = await buildCartPreview(tx, customerId, addressId, deliveryArea);
       if (preview.stores.length === 0) throw badRequest("السلة فارغة", "EMPTY_CART");
 
       const settings = await getPlatformSettingsRow(tx);
@@ -232,23 +237,25 @@ export async function checkoutCustomerOrder(
         .values({
           orderNumber,
           customerId,
-          deliveryZoneId: addrRow.zone.id,
-          deliveryAreaId: addrRow.area.id,
+          deliveryZoneId: deliveryArea.zoneId,
+          deliveryAreaId: deliveryArea.areaId,
           addressSnapshot: {
-            areaId: addrRow.area.id,
-            areaName: addrRow.area.name,
-            zoneId: addrRow.zone.id,
-            zoneName: addrRow.zone.name,
-            label: addrRow.address.label,
-            street: addrRow.address.street,
-            building: addrRow.address.building,
-            floor: addrRow.address.floor,
-            apartment: addrRow.address.apartment,
-            landmark: addrRow.address.landmark,
-            phone: addrRow.address.phone,
-            secondaryPhone: addrRow.address.secondaryPhone,
-            lat: addrRow.address.lat,
-            lng: addrRow.address.lng,
+            areaId: deliveryArea.areaId,
+            areaName: deliveryArea.areaName,
+            zoneId: deliveryArea.zoneId,
+            zoneName: deliveryArea.zoneName,
+            areaMatchType: deliveryArea.matchType,
+            areaDistanceMeters: deliveryArea.distanceMeters,
+            label: address.label,
+            street: address.street,
+            building: address.building,
+            floor: address.floor,
+            apartment: address.apartment,
+            landmark: address.landmark,
+            phone: address.phone,
+            secondaryPhone: address.secondaryPhone,
+            lat: address.lat,
+            lng: address.lng,
           },
           status: PARENT_ORDER_STATUSES.AWAITING_STORES,
           substitutionPreference,

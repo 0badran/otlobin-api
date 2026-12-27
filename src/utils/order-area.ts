@@ -13,7 +13,7 @@ export const UNKNOWN_AREA_LABEL = "منطقة غير محددة";
 export function orderAreaLabel(snapshot: AddressSnapshot | null | undefined): string {
   const area = snapshot?.areaName?.trim();
   if (area) {
-    return area;
+    return snapshot?.areaMatchType === "nearest" ? `بالقرب من ${area}` : area;
   }
   const zone = snapshot?.zoneName?.trim();
   if (zone) {

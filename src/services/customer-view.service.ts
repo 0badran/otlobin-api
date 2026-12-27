@@ -149,6 +149,7 @@ export function customerCartView(preview: CartPreviewResult) {
     stopsCount: preview.stopsCount,
     subtotalPiasters: preview.subtotalPiasters,
     deliveryFeeBreakdown: preview.deliveryFeeBreakdown,
+    deliveryCoverageError: preview.deliveryCoverageError,
     appliedDebtPiasters: preview.appliedDebtPiasters,
     totalCustomerDuePiasters: preview.totalCustomerDuePiasters,
     estimatedMinutes: preview.estimatedMinutes,

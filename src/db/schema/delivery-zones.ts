@@ -1,5 +1,6 @@
 import {
   boolean,
+  doublePrecision,
   integer,
   pgTable,
   serial,
@@ -23,6 +24,10 @@ export const deliveryAreas = pgTable("delivery_areas", {
     .notNull()
     .references(() => deliveryZones.id, { onDelete: "restrict" }),
   name: varchar("name", { length: 120 }).notNull(),
+  lat: doublePrecision("lat"),
+  lng: doublePrecision("lng"),
+  radiusMeters: integer("radius_meters").notNull().default(1000),
+  boundaryCode: varchar("boundary_code", { length: 64 }),
   isActive: boolean("is_active").notNull().default(true),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });

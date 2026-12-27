@@ -100,13 +100,43 @@ describe("geo routes permissions and /check", () => {
     process.env.JWT_ACCESS_SECRET ??= "test-access-secret-1234567890-abcdef";
     process.env.JWT_REFRESH_SECRET ??= "test-refresh-secret-1234567890-abcdef";
 
-    const [{ geoRouter }, { errorHandler }] = await Promise.all([
-      import("../src/modules/geo/index.ts"),
+    const [{ createGeoRoutes }, { errorHandler }] = await Promise.all([
+      import("../src/modules/geo/geo.routes.ts"),
       import("../src/middlewares/error.middleware.ts"),
     ]);
 
     const app = express();
-    app.use("/api/v1/geo", geoRouter);
+    app.use(
+      "/api/v1/geo",
+      createGeoRoutes({
+        resolveDeliveryAreaPreview: async (lat, lng) => {
+          if (Math.abs(lat - 31.1041351) < 0.001 && Math.abs(lng - 31.2432851) < 0.001) {
+            return {
+              id: 12,
+              name: "تيرة",
+              displayName: "بالقرب من تيرة",
+              zoneId: 4,
+              zoneName: "قرى مركز نبروه — النطاق الثالث",
+              matchType: "nearest",
+              distanceMeters: 1477,
+              baseDeliveryFeePiasters: 6000,
+              extraStoreFeePiasters: 1000,
+            };
+          }
+          return {
+            id: 1,
+            name: "مدينة نبروه",
+            displayName: "مدينة نبروه",
+            zoneId: 1,
+            zoneName: "مدينة نبروه",
+            matchType: "direct",
+            distanceMeters: 5,
+            baseDeliveryFeePiasters: 1500,
+            extraStoreFeePiasters: 1000,
+          };
+        },
+      }),
+    );
     app.use(errorHandler);
 
     await new Promise<void>((resolve) => {
@@ -133,12 +163,30 @@ describe("geo routes permissions and /check", () => {
     const insideBody = (await insideRes.json()) as Record<string, unknown>;
     assert.equal(insideBody.supported, true);
     assert.equal(insideBody.message, null);
+    assert.deepEqual(insideBody.deliveryArea, {
+      id: 1,
+      name: "مدينة نبروه",
+      displayName: "مدينة نبروه",
+      zoneId: 1,
+      zoneName: "مدينة نبروه",
+      matchType: "direct",
+      distanceMeters: 5,
+      baseDeliveryFeePiasters: 1500,
+      extraStoreFeePiasters: 1000,
+    });
+
+    const nearestRes = await fetch(`${baseUrl}/api/v1/geo/check?lat=31.1041351&lng=31.2432851`);
+    assert.equal(nearestRes.status, 200);
+    const nearestBody = (await nearestRes.json()) as Record<string, unknown>;
+    assert.equal(nearestBody.supported, true);
+    assert.equal((nearestBody.deliveryArea as Record<string, unknown>)?.displayName, "بالقرب من تيرة");
 
     const outsideRes = await fetch(`${baseUrl}/api/v1/geo/check?lat=31.0409&lng=31.3785`);
     assert.equal(outsideRes.status, 200);
     const outsideBody = (await outsideRes.json()) as Record<string, unknown>;
     assert.equal(outsideBody.supported, false);
     assert.equal(outsideBody.region, null);
+    assert.equal(outsideBody.deliveryArea, null);
     assert.equal(outsideBody.message, OUT_OF_COVERAGE_MESSAGE);
   });
 

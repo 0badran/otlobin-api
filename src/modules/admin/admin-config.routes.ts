@@ -14,7 +14,9 @@ import { requireRoles } from "../../middlewares/auth.middleware.ts";
 import { imageUpload } from "../../middlewares/upload.middleware.ts";
 import { validate } from "../../middlewares/validate.middleware.ts";
 import { getPlatformSettingsRow } from "../../services/cart-pricing.service.ts";
+import { hasAreaBoundaryCode } from "../../services/delivery-area-resolver.service.ts";
 import { deleteUploadedFile, saveCompressedImage } from "../../services/image.service.ts";
+import { assertPointInServiceArea } from "../../services/service-area.service.ts";
 import { badRequest, notFound } from "../../utils/errors.ts";
 import { numericInput } from "../../utils/validation.ts";
 import {
@@ -142,9 +144,21 @@ adminConfigRouter.post(
   requireRoles(USER_ROLES.ADMIN),
   validate({ body: areaBody }),
   async (req, res) => {
+    const body = req.body as z.infer<typeof areaBody>;
+    const [zone] = await db
+      .select({ id: deliveryZones.id })
+      .from(deliveryZones)
+      .where(eq(deliveryZones.id, body.deliveryZoneId));
+    if (!zone) throw badRequest("نطاق التوصيل غير موجود", "INVALID_ZONE");
+
+    assertPointInServiceArea(body.lat, body.lng);
+    if (body.boundaryCode && !hasAreaBoundaryCode(body.boundaryCode)) {
+      throw badRequest("رمز المضلع الجغرافي غير معروف", "INVALID_BOUNDARY_CODE");
+    }
+
     const [area] = await db
       .insert(deliveryAreas)
-      .values(req.body as z.infer<typeof areaBody>)
+      .values(body)
       .returning();
     res.status(201).json({ area });
   },
@@ -155,12 +169,46 @@ adminConfigRouter.patch(
   requireRoles(USER_ROLES.ADMIN),
   validate({ params: adminIdParam, body: areaBody.partial() }),
   async (req, res) => {
+    const areaId = Number(req.params.id);
+    const body = req.body as Partial<z.infer<typeof areaBody>>;
+
+    const [existing] = await db
+      .select()
+      .from(deliveryAreas)
+      .where(eq(deliveryAreas.id, areaId));
+    if (!existing) throw notFound("Delivery area not found");
+
+    if (body.deliveryZoneId !== undefined) {
+      const [zone] = await db
+        .select({ id: deliveryZones.id })
+        .from(deliveryZones)
+        .where(eq(deliveryZones.id, body.deliveryZoneId));
+      if (!zone) throw badRequest("نطاق التوصيل غير موجود", "INVALID_ZONE");
+    }
+
+    if (body.lat !== undefined || body.lng !== undefined) {
+      const nextLat = body.lat ?? existing.lat;
+      const nextLng = body.lng ?? existing.lng;
+      if (nextLat === null || nextLng === null) {
+        throw badRequest("يجب إرسال خط العرض وخط الطول معاً", "COORDINATES_REQUIRED");
+      }
+      assertPointInServiceArea(nextLat, nextLng);
+    }
+
+    if (body.boundaryCode && !hasAreaBoundaryCode(body.boundaryCode)) {
+      throw badRequest("رمز المضلع الجغرافي غير معروف", "INVALID_BOUNDARY_CODE");
+    }
+
+    if (Object.keys(body).length === 0) {
+      res.json({ area: existing });
+      return;
+    }
+
     const [area] = await db
       .update(deliveryAreas)
-      .set(req.body as Partial<z.infer<typeof areaBody>>)
-      .where(eq(deliveryAreas.id, Number(req.params.id)))
+      .set(body)
+      .where(eq(deliveryAreas.id, areaId))
       .returning();
-    if (!area) throw notFound("Delivery area not found");
     res.json({ area });
   },
 );

@@ -41,7 +41,7 @@ export const createCompanyDriverBody = z.object({
   name: z.string().trim().min(2).max(120),
   phone: egyptPhoneSchema,
   vehicleType: z
-    .enum([VEHICLE_TYPES.BICYCLE, VEHICLE_TYPES.MOTORCYCLE, VEHICLE_TYPES.CAR])
+    .enum([VEHICLE_TYPES.BICYCLE, VEHICLE_TYPES.MOTORCYCLE])
     .default(VEHICLE_TYPES.MOTORCYCLE),
 });
 
@@ -54,7 +54,7 @@ export const updateCompanyDriverBody = z
     isActive: z.boolean().optional(),
     isAvailable: z.boolean().optional(),
     vehicleType: z
-      .enum([VEHICLE_TYPES.BICYCLE, VEHICLE_TYPES.MOTORCYCLE, VEHICLE_TYPES.CAR])
+      .enum([VEHICLE_TYPES.BICYCLE, VEHICLE_TYPES.MOTORCYCLE])
       .optional(),
   })
   .refine(
