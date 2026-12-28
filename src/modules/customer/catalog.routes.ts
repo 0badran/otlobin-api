@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, ilike, inArray, isNull, ne, or } from "drizzle-orm";
+import { and, asc, desc, eq, gt, ilike, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { Router } from "express";
 import { z } from "zod";
 import { DISCOUNT_TYPES, type ManualStoreOverride } from "../../config/constants.ts";
@@ -292,9 +292,15 @@ async function listCustomerStores(options: {
   return result;
 }
 
+export function sortFeaturedProductsOpenFirst<T extends { isOpen: boolean }>(
+  items: ReadonlyArray<T>,
+): T[] {
+  return [...items].sort((a, b) => Number(b.isOpen) - Number(a.isOpen));
+}
+
 async function listFeaturedProducts(limit?: number) {
   const now = new Date();
-  const baseQuery = db
+  const rows = await db
     .select({ product: products, store: stores })
     .from(products)
     .innerJoin(stores, eq(products.storeId, stores.id))
@@ -306,11 +312,15 @@ async function listFeaturedProducts(limit?: number) {
         eq(products.isAvailable, true),
         eq(stores.isApproved, true),
         eq(storeCategories.isActive, true),
+        sql`exists (
+          select 1 from ${productVariants} pv
+          where pv.product_id = ${products.id}
+            and pv.is_archived = false
+            and pv.is_available = true
+        )`,
       ),
     )
     .orderBy(asc(products.featuredSortOrder), desc(products.updatedAt));
-
-  const rows = limit !== undefined ? await baseQuery.limit(limit) : await baseQuery;
   const prodIds = rows.map((r) => r.product.id);
   const storeList = rows.map((r) => r.store);
   const openMap = storeList.length > 0 ? await computeStoreOpenMap(db, storeList, now) : new Map();
@@ -350,28 +360,33 @@ async function listFeaturedProducts(limit?: number) {
     if (!firstImageByProd.has(img.productId)) firstImageByProd.set(img.productId, img.imageUrl);
   }
 
-  return rows.map((r) => {
-    const v = firstVariantByProd.get(r.product.id);
-    return {
-      productId: r.product.id,
-      name: r.product.name,
-      featuredLabel: r.product.featuredLabel,
-      storeId: r.store.id,
-      storeName: r.store.name,
-      categoryId: r.store.categoryId,
-      imageUrl: firstImageByProd.get(r.product.id) ?? null,
-      variantId: v?.id ?? null,
-      variantLabel: v?.label ?? null,
-      variantCount: variantCountByProd.get(r.product.id) ?? 0,
-      unitType: v?.unitType ?? r.product.unitType,
-      pricePiasters: v?.pricePiasters ?? null,
-      startingPricePiasters: v ? getVariantNetPrice(v, now) : null,
-      discountType: v?.discountType ?? null,
-      discountValue: v?.discountValue ?? null,
-      discountEndsAt: v?.discountEndsAt ?? null,
-      isOpen: openMap.get(r.store.id) ?? false,
-    };
-  });
+  const items = rows
+    .filter((r) => firstVariantByProd.has(r.product.id))
+    .map((r) => {
+      const v = firstVariantByProd.get(r.product.id)!;
+      return {
+        productId: r.product.id,
+        name: r.product.name,
+        featuredLabel: r.product.featuredLabel,
+        storeId: r.store.id,
+        storeName: r.store.name,
+        categoryId: r.store.categoryId,
+        imageUrl: firstImageByProd.get(r.product.id) ?? null,
+        variantId: v.id,
+        variantLabel: v.label,
+        variantCount: variantCountByProd.get(r.product.id) ?? 0,
+        unitType: v.unitType,
+        pricePiasters: v.pricePiasters,
+        startingPricePiasters: getVariantNetPrice(v, now),
+        discountType: v.discountType,
+        discountValue: v.discountValue,
+        discountEndsAt: v.discountEndsAt,
+        isOpen: openMap.get(r.store.id) ?? false,
+      };
+    });
+
+  const sorted = sortFeaturedProductsOpenFirst(items);
+  return limit !== undefined ? sorted.slice(0, limit) : sorted;
 }
 
 catalogRouter.get("/banners", async (_req, res) => {
