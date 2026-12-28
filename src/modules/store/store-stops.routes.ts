@@ -26,9 +26,8 @@ import {
   announceStopRejection,
   emitAndPushToUser,
   notifyCustomerItemDecisionResolved,
-  notifyCustomerOrderCancelled,
   notifyCustomerStoreRemoved,
-  notifyOrderAvailableForDispatch,
+  notifyOrderStatusChanged,
 } from "../../services/notification.service.ts";
 import { rejectStopWithReplacement } from "../orders/replacement.service.ts";
 import {
@@ -376,16 +375,12 @@ storeStopsRouter.post(
     }
 
     if (outcome.sync.newStatus === PARENT_ORDER_STATUSES.READY_FOR_DRIVER) {
-      await notifyOrderAvailableForDispatch(outcome.sync.order);
-      await emitAndPushToUser(
-        outcome.sync.order.customerId,
-        "order:status_changed",
-        { parentOrderId: outcome.sync.order.id, status: outcome.sync.newStatus },
-        {
-          title: `${BRAND_NAME_AR} - تم تأكيد طلبك`,
-          body: `تم تأكيد طلبك ${outcome.sync.order.orderNumber} وجاري تجهيزه`,
-        },
-      );
+      await notifyOrderStatusChanged({
+        status: PARENT_ORDER_STATUSES.READY_FOR_DRIVER,
+        previousStatus: outcome.sync.previousStatus,
+        order: outcome.sync.order,
+        notifyCustomer: true,
+      });
     }
 
     res.json({ order: toStoreParentOrderSummary(outcome.sync.order) });
@@ -477,12 +472,11 @@ storeStopsRouter.post(
 
     if (outcome.dropped) {
       if (outcome.sync.newStatus === PARENT_ORDER_STATUSES.CANCELLED) {
-        await notifyCustomerOrderCancelled({
-          customerId: outcome.sync.order.customerId,
-          parentOrderId: outcome.sync.order.id,
-          orderNumber: outcome.sync.order.orderNumber,
-          status: outcome.sync.newStatus,
-          cancelReason: outcome.sync.order.cancelReason,
+        await notifyOrderStatusChanged({
+          status: PARENT_ORDER_STATUSES.CANCELLED,
+          previousStatus: outcome.sync.previousStatus,
+          order: outcome.sync.order,
+          stopId,
         });
       } else {
         await notifyCustomerStoreRemoved({
@@ -492,18 +486,30 @@ storeStopsRouter.post(
           storeName: outcome.storeName,
           totalCustomerDuePiasters: outcome.sync.order.totalCustomerDuePiasters,
         });
-      }
-      if (outcome.sync.order.driverId) {
-        await emitAndPushToUser(outcome.sync.order.driverId, "order:updated", {
-          parentOrderId: outcome.sync.order.id,
-          stopId,
-          status: outcome.sync.newStatus,
-        });
+        if (outcome.sync.newStatus === PARENT_ORDER_STATUSES.OUT_FOR_DELIVERY) {
+          await notifyOrderStatusChanged({
+            status: PARENT_ORDER_STATUSES.OUT_FOR_DELIVERY,
+            previousStatus: outcome.sync.previousStatus,
+            order: outcome.sync.order,
+            source: "stop_updated",
+            stopId,
+          });
+        } else if (outcome.sync.order.driverId) {
+          await emitAndPushToUser(outcome.sync.order.driverId, "order:updated", {
+            parentOrderId: outcome.sync.order.id,
+            stopId,
+            status: outcome.sync.newStatus,
+          });
+        }
       }
     }
 
     if (outcome.sync.newStatus === PARENT_ORDER_STATUSES.READY_FOR_DRIVER) {
-      await notifyOrderAvailableForDispatch(outcome.sync.order);
+      await notifyOrderStatusChanged({
+        status: PARENT_ORDER_STATUSES.READY_FOR_DRIVER,
+        previousStatus: outcome.sync.previousStatus,
+        order: outcome.sync.order,
+      });
     }
 
     res.json({ order: toStoreParentOrderSummary(outcome.sync.order) });
@@ -606,12 +612,20 @@ storeStopsRouter.post(
     });
 
     if (outcome.newStatus === PARENT_ORDER_STATUSES.CANCELLED) {
-      await notifyCustomerOrderCancelled({
-        customerId: outcome.order.customerId,
-        parentOrderId: outcome.order.id,
-        orderNumber: outcome.order.orderNumber,
-        status: outcome.newStatus,
-        cancelReason: outcome.order.cancelReason,
+      await notifyOrderStatusChanged({
+        status: PARENT_ORDER_STATUSES.CANCELLED,
+        previousStatus: outcome.previousStatus,
+        order: outcome.order,
+        stopId,
+      });
+    } else if (outcome.newStatus === PARENT_ORDER_STATUSES.OUT_FOR_DELIVERY) {
+      await notifyOrderStatusChanged({
+        status: PARENT_ORDER_STATUSES.OUT_FOR_DELIVERY,
+        previousStatus: outcome.previousStatus,
+        order: outcome.order,
+        source: "stop_updated",
+        stopId,
+        notifyCustomerEmergencyUpdate: true,
       });
     } else {
       await emitAndPushToUser(
@@ -623,13 +637,20 @@ storeStopsRouter.post(
           body: `حدث إلغاء طارئ في أحد المحلات؛ تم تحديث الفاتورة إلى ${outcome.order.totalCustomerDuePiasters / 100} ج.`,
         },
       );
+      if (outcome.order.driverId) {
+        await emitAndPushToUser(outcome.order.driverId, "order:updated", {
+          parentOrderId: outcome.order.id,
+          stopId,
+          status: outcome.newStatus,
+        });
+      }
     }
 
-    if (outcome.order.driverId) {
-      await emitAndPushToUser(outcome.order.driverId, "order:updated", {
-        parentOrderId: outcome.order.id,
-        stopId,
-        status: outcome.newStatus,
+    if (outcome.newStatus === PARENT_ORDER_STATUSES.READY_FOR_DRIVER) {
+      await notifyOrderStatusChanged({
+        status: PARENT_ORDER_STATUSES.READY_FOR_DRIVER,
+        previousStatus: outcome.previousStatus,
+        order: outcome.order,
       });
     }
 
@@ -712,23 +733,23 @@ storeStopsRouter.post(
         note: allPickedUp ? "All stops picked up; out for delivery" : "Stop picked up",
       });
 
-      return { parent: updatedParent, allPickedUp };
+      return { parent: updatedParent, previousStatus: parent.status, allPickedUp };
     });
 
     if (result.allPickedUp) {
-      await emitAndPushToUser(
-        result.parent.customerId,
-        "order:out_for_delivery",
-        { parentOrderId: result.parent.id, orderNumber: result.parent.orderNumber },
-        { title: `${BRAND_NAME_AR} - الدليفري في طريقه إليك`, body: `الدليفري في طريقه إليك بالطلب ${result.parent.orderNumber}` },
-      );
-    }
-
-    if (result.parent.driverId) {
-      await emitAndPushToUser(result.parent.driverId, "order:stop_picked_up", {
-        parentOrderId: result.parent.id,
+      await notifyOrderStatusChanged({
+        status: PARENT_ORDER_STATUSES.OUT_FOR_DELIVERY,
+        previousStatus: result.previousStatus,
+        order: result.parent,
+        source: "verify_pickup",
         stopId,
-        allPickedUp: result.allPickedUp,
+      });
+    } else {
+      await notifyOrderStatusChanged({
+        status: PARENT_ORDER_STATUSES.IN_PICKUP,
+        previousStatus: result.previousStatus,
+        order: result.parent,
+        stopId,
       });
     }
 
@@ -840,8 +861,16 @@ storeStopsRouter.post(
         });
       }
 
-      return { stopId, updatedParent };
+      return { stopId, updatedParent, previousStatus: deliveredParent?.status ?? null };
     });
+
+    if (result.updatedParent) {
+      await notifyOrderStatusChanged({
+        status: PARENT_ORDER_STATUSES.RETURNED,
+        previousStatus: result.previousStatus,
+        order: result.updatedParent,
+      });
+    }
 
     res.json({
       stopId: result.stopId,

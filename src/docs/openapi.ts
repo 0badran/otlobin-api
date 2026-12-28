@@ -380,7 +380,7 @@ export function buildOpenApiSpec() {
   addEndpoint("patch", "/api/v1/shipping-company/drivers/{id}", "Shipping company", "Update a driver's active state, availability or vehicle type", true, updateCompanyDriverBody);
   addEndpoint("get", "/api/v1/shipping-company/orders/available", "Shipping company", "Ready orders no company has claimed yet", true, undefined, { querySchema: availableOrdersQuerySchema });
   addEndpoint("get", "/api/v1/shipping-company/orders", "Shipping company", "The company's own orders", true, undefined, { querySchema: companyOrdersQuerySchema });
-  addEndpoint("get", "/api/v1/shipping-company/orders/{id}", "Shipping company", "Order detail with stops and store contacts", true);
+  addEndpoint("get", "/api/v1/shipping-company/orders/{id}", "Shipping company", "Order detail with stops, store contacts and timeline from ready_for_driver", true);
   addEndpoint("post", "/api/v1/shipping-company/orders/{id}/assign-driver", "Shipping company", "Assign one of the company's drivers to a ready order", true, assignDriverBody);
   addEndpoint("patch", "/api/v1/shipping-company/orders/{id}/reassign-driver", "Shipping company", "Swap the driver on the company's own order before any pickup", true, assignDriverBody);
   addEndpoint("post", "/api/v1/shipping-company/orders/{id}/confirm-collection", "Shipping company", "Record that the company received a delivered order's money", true);

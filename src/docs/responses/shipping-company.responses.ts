@@ -185,6 +185,27 @@ const companyOrderListItemSchema = z
   })
   .strict();
 
+const shippingCompanyTimelineStatusSchema = z.enum([
+  "ready_for_driver",
+  "driver_assigned",
+  "in_pickup",
+  "out_for_delivery",
+  "delivered",
+  "returning",
+  "returned",
+  "cancelled",
+]);
+
+const shippingCompanyTimelineEntrySchema = z
+  .object({
+    status: shippingCompanyTimelineStatusSchema,
+    fromStatus: shippingCompanyTimelineStatusSchema.nullable(),
+    at: isoDateTimeSchema,
+    note: z.string().nullable(),
+    actorRole: z.string().nullable(),
+  })
+  .strict();
+
 const companyOrderDetailSchema = z
   .object({
     order: z
@@ -241,6 +262,7 @@ const companyOrderDetailSchema = z
             })
             .strict(),
         ),
+        timeline: z.array(shippingCompanyTimelineEntrySchema),
       })
       .strict(),
   })
@@ -673,6 +695,22 @@ export const shippingCompanyResponses: EndpointResponsesMap = {
               storeLng: 31.3029,
               driverPayStorePiasters: 8100,
               returnedAt: null,
+            },
+          ],
+          timeline: [
+            {
+              status: "ready_for_driver",
+              fromStatus: null,
+              at: "2026-12-27T14:03:00.000Z",
+              note: null,
+              actorRole: "store_user",
+            },
+            {
+              status: "driver_assigned",
+              fromStatus: "ready_for_driver",
+              at: "2026-12-27T14:05:00.000Z",
+              note: "Assigned to driver محمد علي",
+              actorRole: "shipping_company",
             },
           ],
         },

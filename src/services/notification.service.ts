@@ -9,6 +9,7 @@ import {
   DELIVERY_FAILURE_REASONS,
   PARENT_ORDER_STATUSES,
   USER_ROLES,
+  type ParentOrderStatus,
 } from "../config/constants.ts";
 import { db } from "../db/index.ts";
 import {
@@ -396,13 +397,390 @@ export async function notifyOrderAvailableForDispatch(order: {
     .from(users)
     .where(and(eq(users.role, USER_ROLES.SHIPPING_COMPANY), eq(users.isActive, true)));
 
+  const companyIds = companies.map((c) => c.id);
+  if (companyIds.length > 0) {
+    await db.insert(notifications).values(
+      companyIds.map((userId) => ({
+        userId,
+        type: "company:order_available",
+        body,
+      })),
+    );
+  }
+
   await sendPushToUsers({
-    userIds: companies.map((c) => c.id),
+    userIds: companyIds,
     title,
     body,
     highPrioritySound: true,
     data: { event: "company:order_available", payload: JSON.stringify(payload) },
   });
+}
+
+const COMPANY_ORDER_STATUS_MESSAGES: Partial<
+  Record<ParentOrderStatus, { title: string; body: (orderNumber: string) => string }>
+> = {
+  [PARENT_ORDER_STATUSES.IN_PICKUP]: {
+    title: `${BRAND_NAME_AR} - جاري الاستلام`,
+    body: (n) => `بدأ السائق استلام الطلب ${n} من المحلات`,
+  },
+  [PARENT_ORDER_STATUSES.OUT_FOR_DELIVERY]: {
+    title: `${BRAND_NAME_AR} - الطلب في الطريق`,
+    body: (n) => `الطلب ${n} تم استلامه بالكامل وفي الطريق للعميل`,
+  },
+  [PARENT_ORDER_STATUSES.DELIVERED]: {
+    title: `${BRAND_NAME_AR} - تم التسليم`,
+    body: (n) => `تم تسليم الطلب ${n} بنجاح`,
+  },
+  [PARENT_ORDER_STATUSES.RETURNING]: {
+    title: `${BRAND_NAME_AR} - مرتجع قادم`,
+    body: (n) => `تعذر تسليم الطلب ${n} وجاري إرجاعه للمحلات`,
+  },
+  [PARENT_ORDER_STATUSES.RETURNED]: {
+    title: `${BRAND_NAME_AR} - تم الإرجاع`,
+    body: (n) => `تم إرجاع الطلب ${n} للمحلات بالكامل`,
+  },
+  [PARENT_ORDER_STATUSES.CANCELLED]: {
+    title: `${BRAND_NAME_AR} - تم إلغاء الطلب`,
+    body: (n) => `تم إلغاء الطلب ${n}`,
+  },
+};
+
+export function buildShippingCompanyOrderStatusAnnouncement(input: {
+  parentOrderId: number;
+  orderNumber: string;
+  status: ParentOrderStatus;
+  previousStatus?: string | null;
+}) {
+  if (input.previousStatus && input.previousStatus === input.status) {
+    return null;
+  }
+  const message = COMPANY_ORDER_STATUS_MESSAGES[input.status];
+  if (!message) {
+    return null;
+  }
+  return {
+    payload: {
+      parentOrderId: input.parentOrderId,
+      orderNumber: input.orderNumber,
+      status: input.status,
+      previousStatus: input.previousStatus ?? null,
+    },
+    title: message.title,
+    body: message.body(input.orderNumber),
+    highPrioritySound:
+      input.status === PARENT_ORDER_STATUSES.RETURNING ||
+      input.status === PARENT_ORDER_STATUSES.CANCELLED,
+  };
+}
+
+async function notifyOwningShippingCompany(input: {
+  driverId: number | null;
+  parentOrderId: number;
+  orderNumber: string;
+  status: ParentOrderStatus;
+  previousStatus?: string | null;
+}): Promise<void> {
+  if (!input.driverId) {
+    return;
+  }
+  const announcement = buildShippingCompanyOrderStatusAnnouncement({
+    parentOrderId: input.parentOrderId,
+    orderNumber: input.orderNumber,
+    status: input.status,
+    previousStatus: input.previousStatus,
+  });
+  if (!announcement) {
+    return;
+  }
+  const [driver] = await db
+    .select({ shippingCompanyId: users.shippingCompanyId })
+    .from(users)
+    .where(eq(users.id, input.driverId));
+  if (!driver?.shippingCompanyId) {
+    return;
+  }
+  await emitAndPushToUser(
+    driver.shippingCompanyId,
+    "company:order_status_changed",
+    announcement.payload,
+    {
+      title: announcement.title,
+      body: announcement.body,
+      highPrioritySound: announcement.highPrioritySound,
+    },
+  );
+}
+
+export type OrderStatusChangedNotification =
+  | {
+      status: typeof PARENT_ORDER_STATUSES.READY_FOR_DRIVER;
+      previousStatus?: string | null;
+      order: {
+        id: number;
+        customerId: number;
+        orderNumber: string;
+        stopsCount: number;
+        totalDriverPayStoresPiasters: number;
+        addressSnapshot: AddressSnapshot | null;
+      };
+      notifyCustomer?: boolean;
+    }
+  | {
+      status: typeof PARENT_ORDER_STATUSES.IN_PICKUP;
+      previousStatus?: string | null;
+      order: {
+        id: number;
+        orderNumber: string;
+        driverId: number | null;
+      };
+      stopId: number;
+    }
+  | {
+      status: typeof PARENT_ORDER_STATUSES.OUT_FOR_DELIVERY;
+      previousStatus?: string | null;
+      order: {
+        id: number;
+        customerId: number;
+        orderNumber: string;
+        driverId: number | null;
+        totalCustomerDuePiasters?: number;
+      };
+      source: "verify_pickup" | "stop_updated";
+      stopId: number;
+      notifyCustomerEmergencyUpdate?: boolean;
+    }
+  | {
+      status: typeof PARENT_ORDER_STATUSES.DELIVERED;
+      previousStatus?: string | null;
+      order: {
+        id: number;
+        customerId: number;
+        orderNumber: string;
+        driverId: number | null;
+      };
+    }
+  | {
+      status: typeof PARENT_ORDER_STATUSES.RETURNING;
+      previousStatus?: string | null;
+      order: {
+        id: number;
+        customerId: number;
+        orderNumber: string;
+        driverId: number | null;
+      };
+      customerAutoBanned: boolean;
+      addedDebtPiasters: number;
+      returnOtps: Array<{ storeId: number; stopId: number; stopCode: string }>;
+    }
+  | {
+      status: typeof PARENT_ORDER_STATUSES.RETURNED;
+      previousStatus?: string | null;
+      order: {
+        id: number;
+        orderNumber: string;
+        driverId: number | null;
+      };
+    }
+  | {
+      status: typeof PARENT_ORDER_STATUSES.CANCELLED;
+      previousStatus?: string | null;
+      order: {
+        id: number;
+        customerId: number;
+        orderNumber: string;
+        driverId: number | null;
+        cancelReason: string | null;
+      };
+      notifyCustomer?: boolean;
+      stopId?: number;
+    };
+
+/**
+ * Unified dispatcher for parent order status transitions. Keeps existing customer, driver and store
+ * notifications unchanged while centrally dispatching shipping company notifications (persisted
+ * available-order notices at ready_for_driver and status updates for the owning company thereafter).
+ */
+export async function notifyOrderStatusChanged(
+  input: OrderStatusChangedNotification,
+): Promise<void> {
+  switch (input.status) {
+    case PARENT_ORDER_STATUSES.READY_FOR_DRIVER: {
+      await notifyOrderAvailableForDispatch(input.order);
+      if (input.notifyCustomer) {
+        await emitAndPushToUser(
+          input.order.customerId,
+          "order:status_changed",
+          { parentOrderId: input.order.id, status: input.status },
+          {
+            title: `${BRAND_NAME_AR} - تم تأكيد طلبك`,
+            body: `تم تأكيد طلبك ${input.order.orderNumber} وجاري تجهيزه`,
+          },
+        );
+      }
+      return;
+    }
+
+    case PARENT_ORDER_STATUSES.IN_PICKUP: {
+      if (input.order.driverId) {
+        await emitAndPushToUser(input.order.driverId, "order:stop_picked_up", {
+          parentOrderId: input.order.id,
+          stopId: input.stopId,
+          allPickedUp: false,
+        });
+      }
+      await notifyOwningShippingCompany({
+        driverId: input.order.driverId,
+        parentOrderId: input.order.id,
+        orderNumber: input.order.orderNumber,
+        status: input.status,
+        previousStatus: input.previousStatus,
+      });
+      return;
+    }
+
+    case PARENT_ORDER_STATUSES.OUT_FOR_DELIVERY: {
+      if (input.source === "verify_pickup") {
+        await emitAndPushToUser(
+          input.order.customerId,
+          "order:out_for_delivery",
+          { parentOrderId: input.order.id, orderNumber: input.order.orderNumber },
+          {
+            title: `${BRAND_NAME_AR} - الدليفري في طريقه إليك`,
+            body: `الدليفري في طريقه إليك بالطلب ${input.order.orderNumber}`,
+          },
+        );
+        if (input.order.driverId) {
+          await emitAndPushToUser(input.order.driverId, "order:stop_picked_up", {
+            parentOrderId: input.order.id,
+            stopId: input.stopId,
+            allPickedUp: true,
+          });
+        }
+      } else {
+        if (input.notifyCustomerEmergencyUpdate && input.order.totalCustomerDuePiasters !== undefined) {
+          await emitAndPushToUser(
+            input.order.customerId,
+            "order:updated",
+            { parentOrderId: input.order.id, status: input.status },
+            {
+              title: `${BRAND_NAME_AR} - تحديث على طلبك`,
+              body: `حدث إلغاء طارئ في أحد المحلات؛ تم تحديث الفاتورة إلى ${input.order.totalCustomerDuePiasters / 100} ج.`,
+            },
+          );
+        }
+        if (input.order.driverId) {
+          await emitAndPushToUser(input.order.driverId, "order:updated", {
+            parentOrderId: input.order.id,
+            stopId: input.stopId,
+            status: input.status,
+          });
+        }
+      }
+      await notifyOwningShippingCompany({
+        driverId: input.order.driverId,
+        parentOrderId: input.order.id,
+        orderNumber: input.order.orderNumber,
+        status: input.status,
+        previousStatus: input.previousStatus,
+      });
+      return;
+    }
+
+    case PARENT_ORDER_STATUSES.DELIVERED: {
+      await emitAndPushToUser(
+        input.order.customerId,
+        "order:delivered",
+        { parentOrderId: input.order.id, orderNumber: input.order.orderNumber },
+        {
+          title: `${BRAND_NAME_AR} - تم التسليم`,
+          body: `تم تسليم طلبك ${input.order.orderNumber} بنجاح`,
+        },
+      );
+      await notifyOwningShippingCompany({
+        driverId: input.order.driverId,
+        parentOrderId: input.order.id,
+        orderNumber: input.order.orderNumber,
+        status: input.status,
+        previousStatus: input.previousStatus,
+      });
+      return;
+    }
+
+    case PARENT_ORDER_STATUSES.RETURNING: {
+      if (!input.customerAutoBanned) {
+        await emitAndPushToUser(
+          input.order.customerId,
+          "order:delivery_failed",
+          { parentOrderId: input.order.id, addedDebtPiasters: input.addedDebtPiasters },
+          {
+            title: `${BRAND_NAME_AR} - تعذر تسليم الطلب`,
+            body:
+              input.addedDebtPiasters > 0
+                ? `تم إرجاع الطلب وتسجيل رسوم التوصيل (${input.addedDebtPiasters / 100} ج) كمديونية; تكرار الرفض يؤدي لحظر الحساب.`
+                : "تم إرجاع الطلب للمحلات.",
+          },
+        );
+      }
+      for (const r of input.returnOtps) {
+        await emitAndPushToStore(
+          r.storeId,
+          "store:return_incoming",
+          { parentOrderId: input.order.id, stopId: r.stopId, stopCode: r.stopCode },
+          {
+            title: `${BRAND_NAME_AR} - مرتجع قادم للمحل`,
+            body: `المندوب في طريقه لإرجاع الطلب ${r.stopCode}، برجاء تجهيز كود الإرجاع.`,
+          },
+        );
+      }
+      await notifyOwningShippingCompany({
+        driverId: input.order.driverId,
+        parentOrderId: input.order.id,
+        orderNumber: input.order.orderNumber,
+        status: input.status,
+        previousStatus: input.previousStatus,
+      });
+      return;
+    }
+
+    case PARENT_ORDER_STATUSES.RETURNED: {
+      await notifyOwningShippingCompany({
+        driverId: input.order.driverId,
+        parentOrderId: input.order.id,
+        orderNumber: input.order.orderNumber,
+        status: input.status,
+        previousStatus: input.previousStatus,
+      });
+      return;
+    }
+
+    case PARENT_ORDER_STATUSES.CANCELLED: {
+      if (input.notifyCustomer !== false) {
+        await notifyCustomerOrderCancelled({
+          customerId: input.order.customerId,
+          parentOrderId: input.order.id,
+          orderNumber: input.order.orderNumber,
+          status: input.status,
+          cancelReason: input.order.cancelReason,
+        });
+      }
+      if (input.order.driverId && input.stopId !== undefined) {
+        await emitAndPushToUser(input.order.driverId, "order:updated", {
+          parentOrderId: input.order.id,
+          stopId: input.stopId,
+          status: input.status,
+        });
+      }
+      await notifyOwningShippingCompany({
+        driverId: input.order.driverId,
+        parentOrderId: input.order.id,
+        orderNumber: input.order.orderNumber,
+        status: input.status,
+        previousStatus: input.previousStatus,
+      });
+      return;
+    }
+  }
 }
 
 /** Tells the customer the automatic outcome for one item the store could not supply. */
@@ -626,19 +1004,11 @@ export async function announceStopRejection(rejection: StopRejectionAnnouncement
   }
 
   if (rejection.newStatus === PARENT_ORDER_STATUSES.READY_FOR_DRIVER) {
-    await notifyOrderAvailableForDispatch({
-      id: rejection.order.id,
-      orderNumber: rejection.order.orderNumber,
-      stopsCount: rejection.order.stopsCount,
-      totalDriverPayStoresPiasters: rejection.order.totalDriverPayStoresPiasters,
-      addressSnapshot: rejection.order.addressSnapshot,
+    await notifyOrderStatusChanged({
+      status: PARENT_ORDER_STATUSES.READY_FOR_DRIVER,
+      order: rejection.order,
+      notifyCustomer: true,
     });
-    await emitAndPushToUser(
-      rejection.order.customerId,
-      "order:status_changed",
-      { parentOrderId: rejection.order.id, status: rejection.newStatus },
-      { title: `${BRAND_NAME_AR} - تم تأكيد طلبك`, body: `تم تأكيد طلبك ${rejection.order.orderNumber} وجاري تجهيزه` },
-    );
   }
 }
 

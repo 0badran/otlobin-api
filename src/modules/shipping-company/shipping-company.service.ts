@@ -917,3 +917,96 @@ export async function getCompanyStats(companyId: number, from: Date, to: Date) {
     },
   };
 }
+
+export const SHIPPING_COMPANY_TIMELINE_STATUSES = [
+  PARENT_ORDER_STATUSES.READY_FOR_DRIVER,
+  PARENT_ORDER_STATUSES.DRIVER_ASSIGNED,
+  PARENT_ORDER_STATUSES.IN_PICKUP,
+  PARENT_ORDER_STATUSES.OUT_FOR_DELIVERY,
+  PARENT_ORDER_STATUSES.DELIVERED,
+  PARENT_ORDER_STATUSES.RETURNING,
+  PARENT_ORDER_STATUSES.RETURNED,
+  PARENT_ORDER_STATUSES.CANCELLED,
+] as const;
+
+export type ShippingCompanyTimelineStatus = (typeof SHIPPING_COMPANY_TIMELINE_STATUSES)[number];
+
+const SHIPPING_COMPANY_TIMELINE_STATUS_SET = new Set<string>(SHIPPING_COMPANY_TIMELINE_STATUSES);
+
+export interface ShippingCompanyTimelineSourceRow {
+  fromStatus: string | null;
+  toStatus: string;
+  actorRole: string | null;
+  note: string | null;
+  createdAt: Date;
+}
+
+export interface ShippingCompanyTimelineEntry {
+  status: ShippingCompanyTimelineStatus;
+  fromStatus: ShippingCompanyTimelineStatus | null;
+  at: Date;
+  note: string | null;
+  actorRole: string | null;
+}
+
+/**
+ * Builds the shipping company's order timeline starting strictly from ready_for_driver.
+ * Excludes awaiting_stores and stop-level states, masks pre-company fromStatus values to null,
+ * collapses duplicate consecutive statuses (such as multiple in_pickup stops), and keeps driver
+ * reassignment entries written by the shipping company.
+ */
+export function buildShippingCompanyTimeline(
+  rows: ReadonlyArray<ShippingCompanyTimelineSourceRow>,
+): ShippingCompanyTimelineEntry[] {
+  const timeline: ShippingCompanyTimelineEntry[] = [];
+
+  for (const row of rows) {
+    if (!SHIPPING_COMPANY_TIMELINE_STATUS_SET.has(row.toStatus)) {
+      continue;
+    }
+
+    const status = row.toStatus as ShippingCompanyTimelineStatus;
+    const fromStatus =
+      row.fromStatus !== null && SHIPPING_COMPANY_TIMELINE_STATUS_SET.has(row.fromStatus)
+        ? (row.fromStatus as ShippingCompanyTimelineStatus)
+        : null;
+
+    const isReassignment =
+      row.actorRole === USER_ROLES.SHIPPING_COMPANY &&
+      row.fromStatus !== null &&
+      row.fromStatus === row.toStatus;
+
+    const last = timeline[timeline.length - 1];
+    if (last && last.status === status && !isReassignment) {
+      continue;
+    }
+
+    timeline.push({
+      status,
+      fromStatus,
+      at: row.createdAt,
+      note: row.note,
+      actorRole: row.actorRole,
+    });
+  }
+
+  return timeline;
+}
+
+export async function getCompanyOrderTimeline(
+  parentOrderId: number,
+): Promise<ShippingCompanyTimelineEntry[]> {
+  const rows = await db
+    .select({
+      fromStatus: orderStatusHistory.fromStatus,
+      toStatus: orderStatusHistory.toStatus,
+      actorRole: orderStatusHistory.actorRole,
+      note: orderStatusHistory.note,
+      createdAt: orderStatusHistory.createdAt,
+    })
+    .from(orderStatusHistory)
+    .where(eq(orderStatusHistory.parentOrderId, parentOrderId))
+    .orderBy(asc(orderStatusHistory.createdAt), asc(orderStatusHistory.id));
+
+  return buildShippingCompanyTimeline(rows);
+}

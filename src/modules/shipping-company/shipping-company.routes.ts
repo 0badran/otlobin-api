@@ -32,6 +32,7 @@ import {
   confirmOrderCollection,
   createCompanyDriver,
   getCompanyDriverDetail,
+  getCompanyOrderTimeline,
   getCompanyProfile,
   getCompanyStats,
   hasCompanyAddress,
@@ -223,23 +224,26 @@ shippingCompanyRoutes.get("/orders/:id", validate({ params: companyIdParam }), a
     throw notFound("Order not found");
   }
 
-  const stops = await db
-    .select({
-      stopId: orderStops.id,
-      stopCode: orderStops.stopCode,
-      status: orderStops.status,
-      storeId: stores.id,
-      storeName: stores.name,
-      storeAddress: stores.addressText,
-      storePhone: stores.phone,
-      storeLat: stores.lat,
-      storeLng: stores.lng,
-      driverPayStorePiasters: orderStops.driverPayStorePiasters,
-      returnedAt: orderStops.returnedAt,
-    })
-    .from(orderStops)
-    .innerJoin(stores, eq(orderStops.storeId, stores.id))
-    .where(eq(orderStops.parentOrderId, row.order.id));
+  const [stops, timeline] = await Promise.all([
+    db
+      .select({
+        stopId: orderStops.id,
+        stopCode: orderStops.stopCode,
+        status: orderStops.status,
+        storeId: stores.id,
+        storeName: stores.name,
+        storeAddress: stores.addressText,
+        storePhone: stores.phone,
+        storeLat: stores.lat,
+        storeLng: stores.lng,
+        driverPayStorePiasters: orderStops.driverPayStorePiasters,
+        returnedAt: orderStops.returnedAt,
+      })
+      .from(orderStops)
+      .innerJoin(stores, eq(orderStops.storeId, stores.id))
+      .where(eq(orderStops.parentOrderId, row.order.id)),
+    getCompanyOrderTimeline(row.order.id),
+  ]);
 
   // Once any stop is picked up the driver is carrying stock, so the order can no longer be handed
   // to someone else. The dashboard reads canReassign to hide the button.
@@ -254,6 +258,7 @@ shippingCompanyRoutes.get("/orders/:id", validate({ params: companyIdParam }), a
       hasPickedUpStops,
       canReassign: !hasPickedUpStops,
       stops,
+      timeline,
     },
   });
 });

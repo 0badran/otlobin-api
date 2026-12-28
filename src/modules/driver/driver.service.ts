@@ -26,7 +26,7 @@ import { haversineDistanceMeters } from "../../services/geo.service.ts";
 import {
   emitAndPushToAdmins,
   emitAndPushToStore,
-  emitAndPushToUser,
+  notifyOrderStatusChanged,
 } from "../../services/notification.service.ts";
 import { generateNumericOtp, hashOtp } from "../../services/otp.service.ts";
 import { getOrderDeliveryFeeTotal } from "../../services/pricing.service.ts";
@@ -234,12 +234,11 @@ export async function completeOrderDelivery(driverId: number, parentOrderId: num
     return updated;
   });
 
-  await emitAndPushToUser(
-    deliveredOrder.customerId,
-    "order:delivered",
-    { parentOrderId, orderNumber: deliveredOrder.orderNumber },
-    { title: `${BRAND_NAME_AR} - تم التسليم`, body: `تم تسليم طلبك ${deliveredOrder.orderNumber} بنجاح` },
-  );
+  await notifyOrderStatusChanged({
+    status: PARENT_ORDER_STATUSES.DELIVERED,
+    previousStatus: PARENT_ORDER_STATUSES.OUT_FOR_DELIVERY,
+    order: deliveredOrder,
+  });
 
   return deliveredOrder;
 }
@@ -373,32 +372,16 @@ export async function failOrderDelivery(
 
   if (result.customerAutoBanned) {
     disconnectUserSockets(result.updatedOrder.customerId);
-  } else {
-    await emitAndPushToUser(
-      result.updatedOrder.customerId,
-      "order:delivery_failed",
-      { parentOrderId, addedDebtPiasters: result.addedDebtPiasters },
-      {
-        title: `${BRAND_NAME_AR} - تعذر تسليم الطلب`,
-        body:
-          result.addedDebtPiasters > 0
-            ? `تم إرجاع الطلب وتسجيل رسوم التوصيل (${result.addedDebtPiasters / 100} ج) كمديونية; تكرار الرفض يؤدي لحظر الحساب.`
-            : "تم إرجاع الطلب للمحلات.",
-      },
-    );
   }
 
-  for (const r of result.returnOtps) {
-    await emitAndPushToStore(
-      r.storeId,
-      "store:return_incoming",
-      { parentOrderId, stopId: r.stopId, stopCode: r.stopCode },
-      {
-        title: `${BRAND_NAME_AR} - مرتجع قادم للمحل`,
-        body: `المندوب في طريقه لإرجاع الطلب ${r.stopCode}، برجاء تجهيز كود الإرجاع.`,
-      },
-    );
-  }
+  await notifyOrderStatusChanged({
+    status: PARENT_ORDER_STATUSES.RETURNING,
+    previousStatus: PARENT_ORDER_STATUSES.OUT_FOR_DELIVERY,
+    order: result.updatedOrder,
+    customerAutoBanned: result.customerAutoBanned,
+    addedDebtPiasters: result.addedDebtPiasters,
+    returnOtps: result.returnOtps,
+  });
 
   return {
     order: result.updatedOrder,
