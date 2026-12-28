@@ -49,7 +49,7 @@ export function createApp() {
 
   const openApiSpec = buildOpenApiSpec();
 
-  for (const audience of ["customer", "store", "shipping-company"] as const) {
+  for (const audience of ["customer", "store", "shipping-company", "driver", "admin"] as const) {
     app.get(`/docs/postman/${audience}`, (req, res) => {
       const host = req.get("host");
       const baseUrl = host ? `${req.protocol}://${host}` : undefined;

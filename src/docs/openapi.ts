@@ -5,7 +5,11 @@ import {
 } from "@asteasolutions/zod-to-openapi";
 import { z } from "zod";
 import { BRAND_NAME } from "../config/constants.ts";
+import { ENDPOINT_RESPONSES } from "./responses/index.ts";
+import { apiErrorResponseSchema } from "./responses/shared.responses.ts";
+import type { ResponseVariantSpec } from "./responses/types.ts";
 import {
+  approveMasterBody,
   approveStoreJoinRequestBody,
   areaBody,
   banCustomerBody,
@@ -15,11 +19,14 @@ import {
   createStoreBody,
   importMasterBody,
   masterProductBody,
+  mergeMasterBody,
+  patchMasterBody,
   productCommissionBody,
   productFeaturedBody,
   promoteMasterBody,
   reassignDriverBody,
   rejectClaimBody,
+  rejectMasterBody,
   rejectStoreJoinRequestBody,
   settingsPatchBody,
   updateIssueBody,
@@ -110,12 +117,111 @@ export function buildOpenApiSpec() {
     bearerFormat: "JWT",
   });
 
-  const okResponse = {
+  const errorResponseSchemaRef = registry.register("ErrorResponse", apiErrorResponseSchema);
+
+  const fallbackOkResponse = {
     200: {
       description: "Success",
       content: { "application/json": { schema: z.record(z.string(), z.any()) } },
     },
   };
+
+  function toExampleKey(name: string, index: number): string {
+    const slug = name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "_")
+      .replace(/^_+|_+$/g, "");
+    return slug || `example_${index + 1}`;
+  }
+
+  function buildResponses(method: HttpMethod, path: string, secured: boolean) {
+    const variants = ENDPOINT_RESPONSES[`${method.toUpperCase()} ${path}`];
+    if (!variants || variants.length === 0) {
+      return fallbackOkResponse;
+    }
+
+    const byStatus = new Map<number, ResponseVariantSpec[]>();
+    for (const variant of variants) {
+      const list = byStatus.get(variant.status) ?? [];
+      list.push(variant);
+      byStatus.set(variant.status, list);
+    }
+
+    const responses: Record<string, {
+      description: string;
+      content: {
+        "application/json": {
+          schema: z.ZodType;
+          example?: Record<string, unknown>;
+          examples?: Record<string, { summary: string; description?: string; value: Record<string, unknown> }>;
+        };
+      };
+    }> = {};
+
+    for (const [status, statusVariants] of byStatus.entries()) {
+      const key = String(status);
+      if (statusVariants.length === 1) {
+        const single = statusVariants[0];
+        responses[key] = {
+          description: single.description ?? single.statusText,
+          content: {
+            "application/json": {
+              schema: single.schema,
+              example: single.body,
+            },
+          },
+        };
+      } else {
+        const uniqueSchemas: z.ZodType[] = [];
+        for (const variant of statusVariants) {
+          if (!uniqueSchemas.includes(variant.schema)) {
+            uniqueSchemas.push(variant.schema);
+          }
+        }
+        const combinedSchema =
+          uniqueSchemas.length === 1
+            ? uniqueSchemas[0]
+            : z.union(uniqueSchemas as [z.ZodType, z.ZodType, ...z.ZodType[]]);
+
+        const examples: Record<
+          string,
+          { summary: string; description?: string; value: Record<string, unknown> }
+        > = {};
+        statusVariants.forEach((variant, idx) => {
+          examples[toExampleKey(variant.name, idx)] = {
+            summary: variant.name,
+            ...(variant.description ? { description: variant.description } : {}),
+            value: variant.body,
+          };
+        });
+
+        responses[key] = {
+          description: statusVariants[0].statusText,
+          content: {
+            "application/json": {
+              schema: combinedSchema,
+              examples,
+            },
+          },
+        };
+      }
+    }
+
+    const errorRef = {
+      content: { "application/json": { schema: errorResponseSchemaRef } },
+    };
+    responses["400"] = { description: "Bad Request / Validation Error", ...errorRef };
+    if (secured) {
+      responses["401"] = { description: "Unauthorized", ...errorRef };
+      responses["403"] = { description: "Forbidden", ...errorRef };
+    }
+    if (path.includes("{")) {
+      responses["404"] = { description: "Not Found", ...errorRef };
+    }
+    responses["500"] = { description: "Internal Server Error", ...errorRef };
+
+    return responses;
+  }
 
   function addEndpoint(
     method: HttpMethod,
@@ -152,7 +258,7 @@ export function buildOpenApiSpec() {
       summary,
       ...(secured ? { security: [{ BearerAuth: [] }] } : {}),
       ...(Object.keys(request).length > 0 ? { request } : {}),
-      responses: okResponse,
+      responses: buildResponses(method, path, secured),
     });
   }
 
@@ -302,8 +408,13 @@ export function buildOpenApiSpec() {
   addEndpoint("post", "/api/v1/admin/delivery-areas", "Admin", "Create village/city area with coordinates, radiusMeters and optional boundaryCode", true, areaBody);
   addEndpoint("patch", "/api/v1/admin/delivery-areas/{id}", "Admin", "Update village/city area (coordinates, radiusMeters, boundaryCode, zone or active flag)", true, areaBody.partial());
   addEndpoint("get", "/api/v1/admin/master-products", "Admin", "List master catalog products & drafts", true);
+  addEndpoint("get", "/api/v1/admin/master-products/drafts", "Admin", "List pending master product drafts waiting for review, oldest first", true);
   addEndpoint("post", "/api/v1/admin/master-products", "Admin", "Create approved master product", true, masterProductBody);
-  addEndpoint("post", "/api/v1/admin/master-products/{id}/approve", "Admin", "Approve Open Food Facts draft", true);
+  addEndpoint("post", "/api/v1/admin/master-products/{id}/approve", "Admin", "Approve Open Food Facts draft", true, approveMasterBody);
+  addEndpoint("patch", "/api/v1/admin/master-products/{id}", "Admin", "Edit a master product (records review changes for pending drafts)", true, patchMasterBody);
+  addEndpoint("post", "/api/v1/admin/master-products/{id}/reject", "Admin", "Reject a master product draft with reason", true, rejectMasterBody);
+  addEndpoint("delete", "/api/v1/admin/master-products/{id}", "Admin", "Delete an unused master product (refused while active store products link to it)", true);
+  addEndpoint("post", "/api/v1/admin/master-products/{id}/merge", "Admin", "Merge a duplicate master product into an approved target entry", true, mergeMasterBody);
   addEndpoint("post", "/api/v1/admin/master-products/import", "Admin", "Bulk import master catalog items", true, importMasterBody);
   addEndpoint("post", "/api/v1/admin/products/{id}/promote-to-master", "Admin", "Promote custom store product to master catalog", true, promoteMasterBody);
   addEndpoint("get", "/api/v1/admin/products/featured", "Admin", "List currently featured products", true);

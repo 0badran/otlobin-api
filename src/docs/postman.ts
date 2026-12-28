@@ -1,7 +1,8 @@
 import { BRAND_NAME } from "../config/constants.ts";
 import { buildOpenApiSpec } from "./openapi.ts";
+import { ENDPOINT_RESPONSES } from "./responses/index.ts";
 
-export type PostmanAudience = "customer" | "store" | "shipping-company";
+export type PostmanAudience = "customer" | "store" | "shipping-company" | "driver" | "admin";
 
 type OpenApiSpec = ReturnType<typeof buildOpenApiSpec>;
 type JsonSchema = {
@@ -168,6 +169,25 @@ const SHIPPING_COMPANY_FOLDER_ORDER = [
   "06 - Notifications",
 ] as const;
 
+const DRIVER_FOLDER_ORDER = [
+  "00 - System",
+  "01 - Auth (Driver)",
+  "02 - Driver Profile",
+  "03 - Active Orders & Delivery",
+  "04 - Notifications",
+] as const;
+
+const ADMIN_FOLDER_ORDER = [
+  "00 - System & Geo",
+  "01 - Auth (Admin)",
+  "02 - Platform Config & Banners",
+  "03 - Master Catalog & Featured",
+  "04 - Stores, Join Requests & Accounts",
+  "05 - Orders, Dispatch, Issues & Returns",
+  "06 - Shipping Companies & Commission",
+  "07 - Notifications",
+] as const;
+
 const FIELD_EXAMPLES: Record<string, unknown> = {
   email: "user@example.com",
   phone: "01012345678",
@@ -329,6 +349,65 @@ function resolveShippingCompanyFolder(path: string, tag: string): string | null 
   return null;
 }
 
+function resolveDriverFolder(path: string, tag: string): string | null {
+  if (path === "/health") return "00 - System";
+  if (path === "/api/v1/auth/staff/login" || SHARED_AUTH_PATHS.has(path)) {
+    return "01 - Auth (Driver)";
+  }
+  if (tag === "Notifications") return "04 - Notifications";
+  if (tag === "Driver") {
+    if (path.startsWith("/api/v1/driver/profile") || path === "/api/v1/driver/password") {
+      return "02 - Driver Profile";
+    }
+    return "03 - Active Orders & Delivery";
+  }
+  return null;
+}
+
+function resolveAdminFolder(path: string, tag: string): string | null {
+  if (path === "/health" || tag === "Geo") return "00 - System & Geo";
+  if (path === "/api/v1/auth/staff/login" || SHARED_AUTH_PATHS.has(path)) {
+    return "01 - Auth (Admin)";
+  }
+  if (tag === "Notifications") return "07 - Notifications";
+  if (tag === "Admin") {
+    if (
+      path.startsWith("/api/v1/admin/settings") ||
+      path.startsWith("/api/v1/admin/categories") ||
+      path.startsWith("/api/v1/admin/banners") ||
+      path.startsWith("/api/v1/admin/delivery-zones") ||
+      path.startsWith("/api/v1/admin/delivery-areas")
+    ) {
+      return "02 - Platform Config & Banners";
+    }
+    if (
+      path.startsWith("/api/v1/admin/master-products") ||
+      path.startsWith("/api/v1/admin/products/featured") ||
+      path.endsWith("/promote-to-master") ||
+      path.endsWith("/featured")
+    ) {
+      return "03 - Master Catalog & Featured";
+    }
+    if (
+      path === "/api/v1/admin/shipping-companies" ||
+      path.startsWith("/api/v1/admin/commission/")
+    ) {
+      return "06 - Shipping Companies & Commission";
+    }
+    if (
+      path === "/api/v1/admin/orders" ||
+      path.startsWith("/api/v1/admin/orders/") ||
+      path === "/api/v1/admin/stores/reliability" ||
+      path.startsWith("/api/v1/admin/issues") ||
+      path === "/api/v1/admin/returns"
+    ) {
+      return "05 - Orders, Dispatch, Issues & Returns";
+    }
+    return "04 - Stores, Join Requests & Accounts";
+  }
+  return null;
+}
+
 function generateSampleValue(schema: JsonSchema | undefined, key?: string, depth = 0): unknown {
   if (!schema || depth > 5) return null;
 
@@ -415,6 +494,16 @@ function pathParamToVariable(path: string, paramName: string): string {
   if (path.includes("/drivers/")) return "{{driverId}}";
   if (path.includes("/orders/")) return "{{orderId}}";
   if (path.includes("/notifications/")) return "{{notificationId}}";
+  if (path.includes("/categories/")) return "{{categoryId}}";
+  if (path.includes("/banners/")) return "{{bannerId}}";
+  if (path.includes("/delivery-zones/")) return "{{zoneId}}";
+  if (path.includes("/delivery-areas/")) return "{{areaId}}";
+  if (path.includes("/master-products/")) return "{{masterProductId}}";
+  if (path.includes("/store-join-requests/")) return "{{joinRequestId}}";
+  if (path.includes("/shipping-companies/")) return "{{shippingCompanyId}}";
+  if (path.includes("/commission/claims/")) return "{{claimId}}";
+  if (path.includes("/issues/")) return "{{issueId}}";
+  if (path.includes("/customers/")) return "{{customerId}}";
   return "{{id}}";
 }
 
@@ -571,6 +660,44 @@ function buildVariables(audience: PostmanAudience, baseUrl: string): PostmanVari
     ];
   }
 
+  if (audience === "driver") {
+    return [
+      { key: "baseUrl", value: baseUrl, type: "string" },
+      { key: "accessToken", value: "", type: "string" },
+      { key: "refreshToken", value: "", type: "string" },
+      { key: "driverPhone", value: "01012345678", type: "string" },
+      { key: "driverPassword", value: "01012345678", type: "string" },
+      { key: "stopId", value: "1", type: "string" },
+      { key: "parentOrderId", value: "1", type: "string" },
+      { key: "notificationId", value: "1", type: "string" },
+    ];
+  }
+
+  if (audience === "admin") {
+    return [
+      { key: "baseUrl", value: baseUrl, type: "string" },
+      { key: "accessToken", value: "", type: "string" },
+      { key: "refreshToken", value: "", type: "string" },
+      { key: "adminPhone", value: "01000000000", type: "string" },
+      { key: "adminPassword", value: "{{adminPassword}}", type: "string" },
+      { key: "categoryId", value: "1", type: "string" },
+      { key: "bannerId", value: "1", type: "string" },
+      { key: "zoneId", value: "1", type: "string" },
+      { key: "areaId", value: "1", type: "string" },
+      { key: "masterProductId", value: "1", type: "string" },
+      { key: "productId", value: "1", type: "string" },
+      { key: "storeId", value: "1", type: "string" },
+      { key: "joinRequestId", value: "1", type: "string" },
+      { key: "shippingCompanyId", value: "1", type: "string" },
+      { key: "driverId", value: "1", type: "string" },
+      { key: "orderId", value: "1", type: "string" },
+      { key: "claimId", value: "1", type: "string" },
+      { key: "issueId", value: "1", type: "string" },
+      { key: "customerId", value: "1", type: "string" },
+      { key: "notificationId", value: "1", type: "string" },
+    ];
+  }
+
   return [
     { key: "baseUrl", value: baseUrl, type: "string" },
     { key: "accessToken", value: "", type: "string" },
@@ -586,279 +713,18 @@ function buildVariables(audience: PostmanAudience, baseUrl: string): PostmanVari
   ];
 }
 
-const STORE_SAFE_ORDER_EXAMPLE = {
-  id: 42,
-  orderNumber: "OI-482910",
-  status: "ready_for_driver",
-  substitutionPreference: "refund",
-  driverId: 17,
-  selfCancelLockedAt: "2026-12-26T20:02:00.000Z",
-  estimatedDeliveryAt: null,
-  deliveredAt: null,
-  cancelledAt: null,
-  cancelReason: null,
-  createdAt: "2026-12-26T20:00:00.000Z",
-  updatedAt: "2026-12-26T20:02:00.000Z",
-};
-
-const STORE_SAFE_STOP_EXAMPLE = {
-  id: 88,
-  parentOrderId: 42,
-  storeId: 1,
-  stopCode: "OI-482910-1",
-  status: "awaiting_store",
-  customerResolutionPending: false,
-  originalSubtotalPiasters: 9000,
-  subtotalPiasters: 9000,
-  driverPayStorePiasters: 8100,
-  storeViewedAt: "2026-12-26T20:00:30.000Z",
-  slaDeadlineAt: "2026-12-26T20:05:00.000Z",
-};
-
-const STORE_STOP_ITEMS_EXAMPLE = [
-  {
-    id: 101,
-    orderStopId: 88,
-    productId: 10,
-    variantId: 20,
-    productNameSnapshot: "لبن جهينة كامل الدسم 1 لتر",
-    variantLabelSnapshot: "عبوة 1 لتر",
-    unitTypeSnapshot: "pack",
-    quantity: 2,
-    unitPricePiasters: 4500,
-    finalUnitPricePiasters: 4500,
-    totalPricePiasters: 9000,
-    isRemovedByStore: false,
-    isSubstituted: false,
-  },
-];
-
-interface ExampleSpec {
-  name: string;
-  code: number;
-  status: string;
-  body: Record<string, unknown>;
-}
-
-const RESPONSE_EXAMPLES: Record<string, ExampleSpec[]> = {
-  "GET /api/v1/geo/check": [
-    {
-      name: "200 OK (Supported)",
-      code: 200,
-      status: "OK",
-      body: {
-        lat: 31.119,
-        lng: 31.298,
-        supported: true,
-        region: { code: "nabroh", name: "مركز نبروه" },
-        message: null,
-        deliveryArea: {
-          id: 7,
-          name: "نشا",
-          displayName: "بالقرب من نشا",
-          zoneId: 3,
-          zoneName: "قرى مركز نبروه — النطاق الثاني",
-          matchType: "nearest",
-          distanceMeters: 1650,
-          baseDeliveryFeePiasters: 5000,
-          extraStoreFeePiasters: 1000,
-        },
-      },
-    },
-    {
-      name: "200 OK (Unsupported)",
-      code: 200,
-      status: "OK",
-      body: {
-        lat: 30.0444,
-        lng: 31.2357,
-        supported: false,
-        region: null,
-        message: "المنطقة الحالية غير مدعومة حالياً في خدمة التوصيل",
-        deliveryArea: null,
-      },
-    },
-  ],
-  "GET /api/v1/geo/reverse": [
-    {
-      name: "200 OK",
-      code: 200,
-      status: "OK",
-      body: {
-        lat: 31.095,
-        lng: 31.3035,
-        resolved: true,
-        city: "نبروه",
-        addressText: "شارع الجمهورية، نبروه، الدقهلية",
-        supported: true,
-        region: { code: "nabroh", name: "مركز نبروه" },
-        coverageMessage: null,
-        deliveryArea: {
-          id: 1,
-          name: "مدينة نبروه",
-          displayName: "مدينة نبروه",
-          zoneId: 1,
-          zoneName: "مدينة نبروه",
-          matchType: "direct",
-          distanceMeters: 3,
-          baseDeliveryFeePiasters: 1500,
-          extraStoreFeePiasters: 1000,
-        },
-      },
-    },
-  ],
-  "GET /api/v1/store/sub-categories": [
-    {
-      name: "200 OK",
-      code: 200,
-      status: "OK",
-      body: {
-        subCategories: [{ id: 1, storeId: 1, name: "الألبان والأجبان", sortOrder: 1, isActive: true }],
-      },
-    },
-  ],
-  "POST /api/v1/store/sub-categories": [
-    {
-      name: "201 Created",
-      code: 201,
-      status: "Created",
-      body: {
-        subCategory: { id: 1, storeId: 1, name: "الألبان والأجبان", sortOrder: 1, isActive: true },
-      },
-    },
-  ],
-  "PATCH /api/v1/store/sub-categories/{id}": [
-    {
-      name: "200 OK",
-      code: 200,
-      status: "OK",
-      body: {
-        subCategory: { id: 1, storeId: 1, name: "مشروبات باردة", sortOrder: 2, isActive: true },
-      },
-    },
-  ],
-  "GET /api/v1/store/stops": [
-    {
-      name: "200 OK",
-      code: 200,
-      status: "OK",
-      body: {
-        stops: [
-          {
-            ...STORE_SAFE_STOP_EXAMPLE,
-            orderNumber: "OI-482910",
-            parentStatus: "awaiting_stores",
-            items: STORE_STOP_ITEMS_EXAMPLE,
-            driverStatus: { assigned: false },
-          },
-        ],
-      },
-    },
-  ],
-  "GET /api/v1/store/stops/{stopId}": [
-    {
-      name: "200 OK",
-      code: 200,
-      status: "OK",
-      body: {
-        stop: {
-          ...STORE_SAFE_STOP_EXAMPLE,
-          parentOrder: { ...STORE_SAFE_ORDER_EXAMPLE, status: "awaiting_stores", driverId: null },
-          items: STORE_STOP_ITEMS_EXAMPLE,
-        },
-      },
-    },
-  ],
-  "POST /api/v1/store/stops/{stopId}/accept": [
-    {
-      name: "200 OK (Accepted)",
-      code: 200,
-      status: "OK",
-      body: {
-        order: STORE_SAFE_ORDER_EXAMPLE,
-      },
-    },
-    {
-      name: "200 OK (Auto-Rejected >=50% Unavailable)",
-      code: 200,
-      status: "OK",
-      body: {
-        order: { ...STORE_SAFE_ORDER_EXAMPLE, status: "awaiting_stores", driverId: null },
-        rejected: true,
-      },
-    },
-  ],
-  "POST /api/v1/store/stops/{stopId}/report-shortage": [
-    {
-      name: "200 OK",
-      code: 200,
-      status: "OK",
-      body: {
-        order: STORE_SAFE_ORDER_EXAMPLE,
-      },
-    },
-  ],
-  "POST /api/v1/store/stops/{stopId}/reject": [
-    {
-      name: "200 OK",
-      code: 200,
-      status: "OK",
-      body: {
-        order: { ...STORE_SAFE_ORDER_EXAMPLE, status: "awaiting_stores", driverId: null },
-        replaced: true,
-      },
-    },
-  ],
-  "POST /api/v1/store/stops/{stopId}/emergency-cancel": [
-    {
-      name: "200 OK",
-      code: 200,
-      status: "OK",
-      body: {
-        order: {
-          ...STORE_SAFE_ORDER_EXAMPLE,
-          status: "cancelled",
-          cancelledAt: "2026-12-26T20:03:00.000Z",
-          cancelReason: "نفاد الكمية",
-        },
-      },
-    },
-  ],
-  "POST /api/v1/store/stops/{stopId}/verify-pickup": [
-    {
-      name: "200 OK",
-      code: 200,
-      status: "OK",
-      body: {
-        order: { ...STORE_SAFE_ORDER_EXAMPLE, status: "out_for_delivery" },
-      },
-    },
-  ],
-  "POST /api/v1/store/stops/{stopId}/verify-return": [
-    {
-      name: "200 OK",
-      code: 200,
-      status: "OK",
-      body: {
-        stopId: 88,
-        updatedParent: { ...STORE_SAFE_ORDER_EXAMPLE, status: "returned" },
-      },
-    },
-  ],
-};
-
 function buildResponseExamples(
   method: string,
   openApiPath: string,
   request: PostmanRequestItem["request"],
 ): PostmanResponseExample[] {
-  const specs = RESPONSE_EXAMPLES[`${method.toUpperCase()} ${openApiPath}`];
+  const specs = ENDPOINT_RESPONSES[`${method.toUpperCase()} ${openApiPath}`];
   if (!specs) return [];
   return specs.map((spec) => ({
     name: spec.name,
     originalRequest: request,
-    status: spec.status,
-    code: spec.code,
+    status: spec.statusText,
+    code: spec.status,
     _postman_previewlanguage: "json",
     header: [{ key: "Content-Type", value: "application/json", type: "text" }],
     body: JSON.stringify(spec.body, null, 2),
@@ -898,6 +764,27 @@ function buildDescription(audience: PostmanAudience): string {
       `- Driver accounts: Newly created drivers start with their phone number as the default password (\`hasDefaultPassword: true\`).`,
       `- Reassignment: Orders can only be reassigned while in \`driver_assigned\` or \`in_pickup\` before any stop is picked up (\`canReassign\`).`,
       `- Commission claims: The server calculates the full outstanding balance from the ledger; only one \`pending\` claim is allowed at a time.`,
+    ].join("\n");
+  }
+
+  if (audience === "driver") {
+    return [
+      `Driver-only (driver) API collection for ${BRAND_NAME} driver mobile app.`,
+      "",
+      ...common,
+      `- Single-device: Driver accounts allow one active session at a time.`,
+      `- Privacy: Customer details remain hidden until pickup is completed.`,
+      `- Arrival: 200m soft geofence check reveals the 4-digit pickup OTP.`,
+    ].join("\n");
+  }
+
+  if (audience === "admin") {
+    return [
+      `Admin-only (admin) API collection for ${BRAND_NAME} operations dashboard.`,
+      "",
+      ...common,
+      `- Single-device: Admin accounts allow one active session at a time.`,
+      `- Scope: Platform settings, catalog moderation, stores, join requests, orders, returns, issues, shipping companies, and commission claims.`,
     ].join("\n");
   }
 
@@ -967,7 +854,11 @@ export function buildPostmanCollection(
       ? CUSTOMER_FOLDER_ORDER
       : audience === "store"
         ? STORE_FOLDER_ORDER
-        : SHIPPING_COMPANY_FOLDER_ORDER;
+        : audience === "shipping-company"
+          ? SHIPPING_COMPANY_FOLDER_ORDER
+          : audience === "driver"
+            ? DRIVER_FOLDER_ORDER
+            : ADMIN_FOLDER_ORDER;
   const folderMap = new Map<string, PostmanRequestItem[]>(
     folderOrder.map((name) => [name, []]),
   );
@@ -983,7 +874,11 @@ export function buildPostmanCollection(
           ? resolveCustomerFolder(path, tag)
           : audience === "store"
             ? resolveStoreFolder(path, tag)
-            : resolveShippingCompanyFolder(path, tag);
+            : audience === "shipping-company"
+              ? resolveShippingCompanyFolder(path, tag)
+              : audience === "driver"
+                ? resolveDriverFolder(path, tag)
+                : resolveAdminFolder(path, tag);
       if (!folderName) continue;
 
       const list = folderMap.get(folderName) ?? [];
@@ -999,13 +894,21 @@ export function buildPostmanCollection(
           ? "6792db43-a71a-4e78-84e0-dd416bbf91fd"
           : audience === "store"
             ? "2801670f-d8cc-4291-b45a-129b4a40de8b"
-            : "9b4f3e2c-7d14-4c8b-a6f2-51e8d3c904ab",
+            : audience === "shipping-company"
+              ? "9b4f3e2c-7d14-4c8b-a6f2-51e8d3c904ab"
+              : audience === "driver"
+                ? "c4f1d8e2-3a90-4b7d-9e12-6f5a8c2d7b10"
+                : "e8a2b4c6-7d1f-4e3a-8b9c-0d2e4f6a8b22",
       name:
         audience === "customer"
           ? `${BRAND_NAME} — Customer Mobile API`
           : audience === "store"
             ? `${BRAND_NAME} — Store API`
-            : `${BRAND_NAME} — Shipping Company API`,
+            : audience === "shipping-company"
+              ? `${BRAND_NAME} — Shipping Company API`
+              : audience === "driver"
+                ? `${BRAND_NAME} — Driver API`
+                : `${BRAND_NAME} — Admin API`,
       description: buildDescription(audience),
       schema: "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     },

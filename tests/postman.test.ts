@@ -15,8 +15,14 @@ function getPaths(collection: PostmanCollection) {
 }
 
 describe("dynamic Postman collection generator", () => {
-  it("builds valid Postman v2.1 collections for customer and store", () => {
-    for (const audience of ["customer", "store"] as const) {
+  it("builds valid Postman v2.1 collections for all 5 audiences", () => {
+    for (const audience of [
+      "customer",
+      "store",
+      "shipping-company",
+      "driver",
+      "admin",
+    ] as const) {
       const col = buildPostmanCollection(audience, {
         baseUrl: "https://api.otlobin.eg/",
       });
@@ -35,7 +41,7 @@ describe("dynamic Postman collection generator", () => {
     }
   });
 
-  it("never leaks admin, driver, or shipping-company routes", () => {
+  it("never leaks routes belonging to other roles", () => {
     for (const audience of ["customer", "store"] as const) {
       const paths = getPaths(buildPostmanCollection(audience));
       for (const entry of paths) {
@@ -47,6 +53,34 @@ describe("dynamic Postman collection generator", () => {
         );
       }
     }
+
+    const shippingPaths = getPaths(buildPostmanCollection("shipping-company"));
+    for (const entry of shippingPaths) {
+      assert.ok(!entry.includes("/api/v1/admin/"), `Leaked admin route in shipping: ${entry}`);
+      assert.ok(!entry.includes("/api/v1/driver/"), `Leaked driver route in shipping: ${entry}`);
+      assert.ok(!entry.includes("/api/v1/store/"), `Leaked store route in shipping: ${entry}`);
+      assert.ok(!entry.includes("/api/v1/customer/"), `Leaked customer route in shipping: ${entry}`);
+    }
+
+    const driverPaths = getPaths(buildPostmanCollection("driver"));
+    for (const entry of driverPaths) {
+      assert.ok(!entry.includes("/api/v1/admin/"), `Leaked admin route in driver: ${entry}`);
+      assert.ok(!entry.includes("/api/v1/store/"), `Leaked store route in driver: ${entry}`);
+      assert.ok(!entry.includes("/api/v1/customer/"), `Leaked customer route in driver: ${entry}`);
+      assert.ok(
+        !entry.includes("/api/v1/shipping-company/"),
+        `Leaked shipping-company route in driver: ${entry}`,
+      );
+      assert.ok(!entry.includes("/api/v1/auth/logout-all"), `logout-all leaked to driver: ${entry}`);
+    }
+
+    const adminPaths = getPaths(buildPostmanCollection("admin"));
+    assert.ok(adminPaths.includes("GET /api/v1/admin/master-products/drafts"));
+    assert.ok(adminPaths.includes("PATCH /api/v1/admin/master-products/{{masterProductId}}"));
+    assert.ok(adminPaths.includes("POST /api/v1/admin/master-products/{{masterProductId}}/reject"));
+    assert.ok(adminPaths.includes("DELETE /api/v1/admin/master-products/{{masterProductId}}"));
+    assert.ok(adminPaths.includes("POST /api/v1/admin/master-products/{{masterProductId}}/merge"));
+    assert.ok(!adminPaths.includes("POST /api/v1/auth/logout-all"));
   });
 
   it("keeps customer collection synced with latest GeoJSON, Arabic-only & auth changes", () => {
@@ -156,7 +190,7 @@ describe("dynamic Postman collection generator", () => {
       assert.equal(JSON.parse(otpReq.request.body.raw).code, "1234");
     }
 
-    const storeForbiddenResponseFields = [
+    const storeAlwaysForbiddenResponseFields = [
       "totalCustomerDuePiasters",
       "totalDriverPayStoresPiasters",
       "totalPlatformCommissionPiasters",
@@ -168,38 +202,51 @@ describe("dynamic Postman collection generator", () => {
       "replacementAttempt",
       "allPickedUp",
       "addressSnapshot",
-      "notes",
       "nameAr",
       "nameEn",
     ];
-    const storeResponses = flattenRequests(col).flatMap((r) => r.response);
-    assert.ok(storeResponses.length >= 10, "Expected verified store response examples");
-    for (const resp of storeResponses) {
-      for (const field of storeForbiddenResponseFields) {
-        assert.equal(
-          resp.body.includes(`"${field}"`),
-          false,
-          `Store response example "${resp.name}" leaked forbidden field: ${field}`,
-        );
+    const storeRequests = flattenRequests(col);
+    assert.ok(storeRequests.length >= 40, "Expected full store collection");
+    for (const req of storeRequests) {
+      assert.ok(req.response.length >= 1, `Missing response example on store request: ${req.name}`);
+      const isStopRoute = req.request.url.raw.includes("/api/v1/store/stops");
+      for (const resp of req.response) {
+        for (const field of storeAlwaysForbiddenResponseFields) {
+          assert.equal(
+            resp.body.includes(`"${field}"`),
+            false,
+            `Store response example "${req.name} / ${resp.name}" leaked forbidden field: ${field}`,
+          );
+        }
+        // Order item notes are excluded from store stops; join-requests carries the store owner's own notes.
+        if (isStopRoute) {
+          assert.equal(
+            resp.body.includes('"notes"'),
+            false,
+            `Store stop response example "${req.name} / ${resp.name}" leaked forbidden field: notes`,
+          );
+        }
       }
     }
   });
 
-  it("registers /docs/postman/{customer,store} before Swagger UI /docs middleware", () => {
+  it("registers /docs/postman/{customer,store,shipping-company,driver,admin} before Swagger UI /docs middleware", () => {
     const app = createApp();
     const stack = (app as unknown as { router: { stack: Array<{ route?: { path: string } }> } })
       .router.stack;
 
-    const customerIdx = stack.findIndex((layer) => layer.route?.path === "/docs/postman/customer");
-    const storeIdx = stack.findIndex((layer) => layer.route?.path === "/docs/postman/store");
     const swaggerIdx = stack.findIndex(
-      (layer) => !layer.route && String((layer as { regexp?: unknown }).regexp ?? "").includes("docs") || (!layer.route && (layer as { name?: string }).name === "swaggerInitFn"),
+      (layer) =>
+        (!layer.route && String((layer as { regexp?: unknown }).regexp ?? "").includes("docs")) ||
+        (!layer.route && (layer as { name?: string }).name === "swaggerInitFn"),
     );
-
-    assert.ok(customerIdx >= 0, "Missing /docs/postman/customer route");
-    assert.ok(storeIdx >= 0, "Missing /docs/postman/store route");
     assert.ok(swaggerIdx >= 0, "Missing Swagger UI middleware");
-    assert.ok(customerIdx < swaggerIdx, "/docs/postman/customer must be registered before /docs");
-    assert.ok(storeIdx < swaggerIdx, "/docs/postman/store must be registered before /docs");
+
+    for (const audience of ["customer", "store", "shipping-company", "driver", "admin"] as const) {
+      const routePath = `/docs/postman/${audience}`;
+      const idx = stack.findIndex((layer) => layer.route?.path === routePath);
+      assert.ok(idx >= 0, `Missing ${routePath} route`);
+      assert.ok(idx < swaggerIdx, `${routePath} must be registered before /docs`);
+    }
   });
 });
