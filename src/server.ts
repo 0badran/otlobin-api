@@ -6,11 +6,26 @@ import {
   startArchivedProductPurgeJob,
   stopArchivedProductPurgeJob,
 } from "./jobs/archived-product-purge.job.ts";
-import { startSlaEscalationPoller, stopSlaEscalationPoller } from "./jobs/sla-escalation.job.ts";
-import { startStoreReliabilityJob, stopStoreReliabilityJob } from "./jobs/store-reliability.job.ts";
+import {
+  startSlaEscalationPoller,
+  stopSlaEscalationPoller,
+} from "./jobs/sla-escalation.job.ts";
+import {
+  startStoreReliabilityJob,
+  stopStoreReliabilityJob,
+} from "./jobs/store-reliability.job.ts";
 import { initSocketServer } from "./realtime/socket.ts";
 import { logger } from "./services/notification.service.ts";
 import { verifyAccessToken } from "./services/token.service.ts";
+
+// Check database connection.
+try {
+  await pool.query("SELECT 1");
+  logger.info("Database connected successfully");
+} catch (err) {
+  logger.error("Database connection failed");
+  process.exit(1);
+}
 
 const app = createApp();
 const httpServer = http.createServer(app);
