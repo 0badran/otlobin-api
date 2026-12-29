@@ -206,7 +206,14 @@ describe("dynamic Postman collection generator", () => {
       "nameEn",
     ];
     const storeRequests = flattenRequests(col);
-    assert.ok(storeRequests.length >= 40, "Expected full store collection");
+    assert.ok(storeRequests.length >= 38, "Expected full store collection");
+    for (const removedSuffix of ["/report-shortage", "/emergency-cancel"]) {
+      assert.equal(
+        storeRequests.some((r) => r.request.url.raw.endsWith(removedSuffix)),
+        false,
+        `Store collection must not include removed endpoint: ${removedSuffix}`,
+      );
+    }
     for (const req of storeRequests) {
       assert.ok(req.response.length >= 1, `Missing response example on store request: ${req.name}`);
       const isStopRoute = req.request.url.raw.includes("/api/v1/store/stops");

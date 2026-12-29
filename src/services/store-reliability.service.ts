@@ -19,8 +19,6 @@ export interface StoreReliabilityRow {
   receivedStops: number;
   /** Refusals and missed windows together: the same fault from the customer's side. */
   lostStops: number;
-  /** A separate number the admin can see: the store accepted and then came up short. */
-  shortStops: number;
   lostRatioPercent: number;
   flagged: boolean;
   lastNotifiedAt: Date | null;
@@ -32,8 +30,7 @@ export interface StoreReliabilityRow {
  * code, so there is no second counter to drift away from the record.
  *
  * A lost stop is a stop with the store_rejected code, which covers both a refusal and a window that
- * ran out (silence is a rejection). A store_short stop is counted on its own line and deliberately
- * kept out of the ratio: the store did take the order and supplied most of it.
+ * ran out (silence is a rejection).
  */
 export async function computeStoreReliability(options: { days: number; now?: Date }) {
   const now = options.now ?? new Date();
@@ -49,7 +46,6 @@ export async function computeStoreReliability(options: { days: number; now?: Dat
       lastNotifiedAt: stores.reliabilityNotifiedAt,
       receivedStops: sql<number>`count(${orderStops.id})::int`,
       lostStops: sql<number>`count(${orderStops.id}) filter (where ${orderStops.cancelReasonCode} = ${STOP_CANCEL_REASONS.STORE_REJECTED})::int`,
-      shortStops: sql<number>`count(${orderStops.id}) filter (where ${orderStops.cancelReasonCode} = ${STOP_CANCEL_REASONS.STORE_SHORT})::int`,
     })
     .from(stores)
     .innerJoin(storeCategories, eq(stores.categoryId, storeCategories.id))
@@ -79,7 +75,6 @@ export async function computeStoreReliability(options: { days: number; now?: Dat
         categoryName: row.categoryName,
         receivedStops: row.receivedStops,
         lostStops: row.lostStops,
-        shortStops: row.shortStops,
         lostRatioPercent,
         flagged:
           row.lostStops >= STORE_RELIABILITY_MIN_LOST_STOPS &&

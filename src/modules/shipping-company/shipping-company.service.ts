@@ -26,6 +26,14 @@ import { badRequest, conflict, notFound } from "../../utils/errors.ts";
 import { ageFromBirthDate } from "../../utils/validation.ts";
 import { orderAreaLabel } from "../../utils/order-area.ts";
 
+function isUniqueViolation(err: unknown): boolean {
+  if (!err || typeof err !== "object") {
+    return false;
+  }
+  const record = err as { code?: unknown; cause?: { code?: unknown } };
+  return record.code === "23505" || record.cause?.code === "23505";
+}
+
 export async function getCompanyProfile(companyId: number) {
   const [company] = await db
     .select({
@@ -334,44 +342,64 @@ export async function createCompanyDriver(
 export async function updateCompanyDriver(
   companyId: number,
   driverId: number,
-  input: { isActive?: boolean; isAvailable?: boolean; vehicleType?: string },
+  input: { phone?: string; isActive?: boolean; isAvailable?: boolean; vehicleType?: string },
 ) {
-  await getCompanyDriverOrThrow(companyId, driverId);
+  const driver = await getCompanyDriverOrThrow(companyId, driverId);
 
-  return db.transaction(async (tx) => {
-    if (input.isActive !== undefined) {
-      await tx
-        .update(users)
-        .set({
-          isActive: input.isActive,
-          tokenVersion: sql`${users.tokenVersion} + 1`,
-          updatedAt: new Date(),
-        })
-        .where(eq(users.id, driverId));
-    }
-    if (input.vehicleType !== undefined || input.isAvailable !== undefined) {
-      await tx
-        .update(driverProfiles)
-        .set({
-          ...(input.vehicleType !== undefined ? { vehicleType: input.vehicleType } : {}),
-          ...(input.isAvailable !== undefined ? { isAvailable: input.isAvailable } : {}),
-        })
+  try {
+    return await db.transaction(async (tx) => {
+      if (input.phone !== undefined && input.phone !== driver.phone) {
+        const [taken] = await tx
+          .select({ id: users.id })
+          .from(users)
+          .where(eq(users.phone, input.phone))
+          .for("update");
+        if (taken && taken.id !== driverId) {
+          throw conflict(MESSAGES.common.phoneTakenByOther, "PHONE_TAKEN");
+        }
+      }
+
+      if (input.isActive !== undefined || input.phone !== undefined) {
+        await tx
+          .update(users)
+          .set({
+            ...(input.phone !== undefined ? { phone: input.phone } : {}),
+            ...(input.isActive !== undefined
+              ? { isActive: input.isActive, tokenVersion: sql`${users.tokenVersion} + 1` }
+              : {}),
+            updatedAt: new Date(),
+          })
+          .where(eq(users.id, driverId));
+      }
+      if (input.vehicleType !== undefined || input.isAvailable !== undefined) {
+        await tx
+          .update(driverProfiles)
+          .set({
+            ...(input.vehicleType !== undefined ? { vehicleType: input.vehicleType } : {}),
+            ...(input.isAvailable !== undefined ? { isAvailable: input.isAvailable } : {}),
+          })
+          .where(eq(driverProfiles.userId, driverId));
+      }
+      const [updated] = await tx.select().from(users).where(eq(users.id, driverId));
+      const [profile] = await tx
+        .select({ isAvailable: driverProfiles.isAvailable, vehicleType: driverProfiles.vehicleType })
+        .from(driverProfiles)
         .where(eq(driverProfiles.userId, driverId));
+      return {
+        id: updated.id,
+        name: updated.name,
+        phone: updated.phone,
+        isActive: updated.isActive,
+        isAvailable: profile?.isAvailable ?? false,
+        vehicleType: profile?.vehicleType ?? null,
+      };
+    });
+  } catch (err) {
+    if (isUniqueViolation(err)) {
+      throw conflict(MESSAGES.common.phoneTakenByOther, "PHONE_TAKEN");
     }
-    const [updated] = await tx.select().from(users).where(eq(users.id, driverId));
-    const [profile] = await tx
-      .select({ isAvailable: driverProfiles.isAvailable, vehicleType: driverProfiles.vehicleType })
-      .from(driverProfiles)
-      .where(eq(driverProfiles.userId, driverId));
-    return {
-      id: updated.id,
-      name: updated.name,
-      phone: updated.phone,
-      isActive: updated.isActive,
-      isAvailable: profile?.isAvailable ?? false,
-      vehicleType: profile?.vehicleType ?? null,
-    };
-  });
+    throw err;
+  }
 }
 
 /**

@@ -397,6 +397,7 @@ function resolveAdminFolder(path: string, tag: string): string | null {
     if (
       path === "/api/v1/admin/orders" ||
       path.startsWith("/api/v1/admin/orders/") ||
+      path.startsWith("/api/v1/admin/stops/") ||
       path === "/api/v1/admin/stores/reliability" ||
       path.startsWith("/api/v1/admin/issues") ||
       path === "/api/v1/admin/returns"

@@ -17,6 +17,7 @@ import {
   categoryBody,
   codBlockBody,
   createStoreBody,
+  emergencyCancelStopBody,
   importMasterBody,
   masterProductBody,
   mergeMasterBody,
@@ -76,6 +77,7 @@ import {
 import {
   driverLocationBody,
   driverPasswordBody,
+  driverProfileBody,
   failDeliveryBody,
 } from "../modules/driver/driver.schema.ts";
 import { coordinatesQuery, reverseGeocodeQuery } from "../modules/geo/geo.schema.ts";
@@ -92,7 +94,6 @@ import {
   masterSearchQuery,
   otpBody,
   reasonBody,
-  shortageBody,
   statusBody,
   storeJoinRequestBody,
   storePasswordBody,
@@ -351,9 +352,7 @@ export function buildOpenApiSpec() {
   addEndpoint("get", "/api/v1/store/stops", "Store", "Store order board + driver status (own stop data only; excludes commissionPiasters, sequenceOrder & replacementAttempt)", true);
   addEndpoint("get", "/api/v1/store/stops/{stopId}", "Store", "One stop as the store opens it; stamps first view and returns store-safe parentOrder only (no customer totals, delivery fees, debt, stopsCount, commission or address PII)", true);
   addEndpoint("post", "/api/v1/store/stops/{stopId}/accept", "Store", "Answer a stop: accept in full or with unavailable items (>=50% auto-rejects); returns store-safe order summary only", true, acceptStopBody);
-  addEndpoint("post", "/api/v1/store/stops/{stopId}/report-shortage", "Store", "Report a shortage after accepting, item by item, with any substitute offered; returns store-safe order summary only", true, shortageBody);
   addEndpoint("post", "/api/v1/store/stops/{stopId}/reject", "Store", "Reject stop; returns store-safe order summary only", true, reasonBody);
-  addEndpoint("post", "/api/v1/store/stops/{stopId}/emergency-cancel", "Store", "Emergency cancel accepted stop; returns store-safe order summary only", true, reasonBody);
   addEndpoint("post", "/api/v1/store/stops/{stopId}/verify-pickup", "Store", "Verify 4-digit pickup OTP & lock customer cancel; returns store-safe order summary only (no allPickedUp)", true, otpBody);
   addEndpoint("post", "/api/v1/store/stops/{stopId}/verify-return", "Store", "Verify 4-digit return OTP & record store cash refund; returns stopId and store-safe updatedParent", true, otpBody);
   addEndpoint("get", "/api/v1/store/returns", "Store", "List store returning and returned stops", true, undefined, { querySchema: storeReturnsQuerySchema });
@@ -361,12 +360,13 @@ export function buildOpenApiSpec() {
 
   // Driver
   addEndpoint("post", "/api/v1/driver/location", "Driver", "Update live driver GPS coordinates and broadcast real-time road distance & ETA range to active order rooms", true, driverLocationBody);
-  addEndpoint("get", "/api/v1/driver/orders/active", "Driver", "The orders the company assigned to this driver, with the customer hidden until pickup is complete", true);
+  addEndpoint("get", "/api/v1/driver/orders/active", "Driver", "The orders the company assigned to this driver, including customer address and phone immediately upon assignment", true);
   addEndpoint("post", "/api/v1/driver/stops/{stopId}/arrive", "Driver", "Confirm arrival (200m soft geofence) & reveal 4-digit pickup OTP", true, driverLocationBody);
+  addEndpoint("post", "/api/v1/driver/stops/{stopId}/arrive-return", "Driver", "Confirm arrival at store for return (200m soft geofence) & reveal 4-digit return OTP", true, driverLocationBody);
   addEndpoint("post", "/api/v1/driver/orders/{parentOrderId}/deliver", "Driver", "Complete COD delivery & settle debt", true);
-  addEndpoint("post", "/api/v1/driver/orders/{parentOrderId}/fail-delivery", "Driver", "Fail delivery, issue Return OTPs, add debt & 2nd-strike auto-ban", true, failDeliveryBody);
+  addEndpoint("post", "/api/v1/driver/orders/{parentOrderId}/fail-delivery", "Driver", "Fail delivery, mark picked-up stops returning, add debt & 2nd-strike auto-ban (return OTP is revealed on arrive-return)", true, failDeliveryBody);
   addEndpoint("get", "/api/v1/driver/profile", "Driver", "Driver profile with photo, birthdate and derived age", true);
-  addEndpoint("patch", "/api/v1/driver/profile", "Driver", "Update optional profile fields (birthdate)", true);
+  addEndpoint("patch", "/api/v1/driver/profile", "Driver", "Update driver profile (name and/or birthdate; age is derived)", true, driverProfileBody);
   addEndpoint("post", "/api/v1/driver/profile/photo", "Driver", "Upload the driver profile photo", true);
   addEndpoint("patch", "/api/v1/driver/password", "Driver", "Change the account password (does not revoke the active session)", true, driverPasswordBody);
 
@@ -377,7 +377,7 @@ export function buildOpenApiSpec() {
   addEndpoint("get", "/api/v1/shipping-company/drivers", "Shipping company", "List the company's drivers", true, undefined, { querySchema: companyDriversQuerySchema });
   addEndpoint("post", "/api/v1/shipping-company/drivers", "Shipping company", "Add a driver to the company", true, createCompanyDriverBody);
   addEndpoint("get", "/api/v1/shipping-company/drivers/{id}", "Shipping company", "One driver: full data, delivered and returned counts", true);
-  addEndpoint("patch", "/api/v1/shipping-company/drivers/{id}", "Shipping company", "Update a driver's active state, availability or vehicle type", true, updateCompanyDriverBody);
+  addEndpoint("patch", "/api/v1/shipping-company/drivers/{id}", "Shipping company", "Update a driver's phone, active state, availability or vehicle type", true, updateCompanyDriverBody);
   addEndpoint("get", "/api/v1/shipping-company/orders/available", "Shipping company", "Ready orders no company has claimed yet", true, undefined, { querySchema: availableOrdersQuerySchema });
   addEndpoint("get", "/api/v1/shipping-company/orders", "Shipping company", "The company's own orders", true, undefined, { querySchema: companyOrdersQuerySchema });
   addEndpoint("get", "/api/v1/shipping-company/orders/{id}", "Shipping company", "Order detail with stops, store contacts and timeline from ready_for_driver", true);
@@ -431,11 +431,12 @@ export function buildOpenApiSpec() {
   addEndpoint("delete", "/api/v1/admin/stores/{id}/cover", "Admin", "Remove store cover background image and delete the stored file", true);
   addEndpoint("patch", "/api/v1/admin/products/{id}/commission", "Admin", "Set product commission override", true, productCommissionBody);
   addEndpoint("post", "/api/v1/admin/orders/{id}/reassign-driver", "Admin", "Reassign driver & revoke old pickup OTPs", true, reassignDriverBody);
+  addEndpoint("post", "/api/v1/admin/stops/{stopId}/emergency-cancel", "Admin", "Emergency cancel an accepted stop before pickup; recalculates order totals and notifies all parties", true, emergencyCancelStopBody);
   addEndpoint("get", "/api/v1/admin/commission/claims", "Admin", "Shipping company commission claims awaiting review", true);
   addEndpoint("get", "/api/v1/admin/commission/claims/{id}", "Admin", "One claim with the ledger rows it covers", true);
   addEndpoint("patch", "/api/v1/admin/commission/claims/{id}/accept", "Admin", "Accept a claim: the money arrived, the rows settle", true);
   addEndpoint("patch", "/api/v1/admin/commission/claims/{id}/reject", "Admin", "Reject a claim with a reason; the amount stays outstanding", true, rejectClaimBody);
-  addEndpoint("get", "/api/v1/admin/stores/reliability", "Admin", "Per store over a window: stops received, refused or timed out, accepted-then-short, and the ratio, worst first", true);
+  addEndpoint("get", "/api/v1/admin/stores/reliability", "Admin", "Per store over a window: stops received, refused or timed out, and the ratio, worst first", true);
   addEndpoint("get", "/api/v1/admin/commission/overview", "Admin", "Per company: outstanding commission, its age, pending claims, accepted total", true);
   addEndpoint("get", "/api/v1/admin/issues", "Admin", "List customer order issues", true);
   addEndpoint("get", "/api/v1/admin/returns", "Admin", "List returning and returned stops with filters", true);

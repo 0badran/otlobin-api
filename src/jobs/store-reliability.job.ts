@@ -17,7 +17,6 @@ export interface StoreReliabilityAlert {
   storeName: string;
   receivedStops: number;
   lostStops: number;
-  shortStops: number;
   lostRatioPercent: number;
 }
 
@@ -89,7 +88,6 @@ export async function processStoreReliability(
         storeName: row.storeName,
         receivedStops: row.receivedStops,
         lostStops: row.lostStops,
-        shortStops: row.shortStops,
         lostRatioPercent: row.lostRatioPercent,
         windowDays: STORE_RELIABILITY_WINDOW_DAYS,
         minLostStops: STORE_RELIABILITY_MIN_LOST_STOPS,
@@ -105,7 +103,6 @@ export async function processStoreReliability(
       storeName: row.storeName,
       receivedStops: row.receivedStops,
       lostStops: row.lostStops,
-      shortStops: row.shortStops,
       lostRatioPercent: row.lostRatioPercent,
     });
   }

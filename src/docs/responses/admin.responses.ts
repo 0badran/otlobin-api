@@ -1042,6 +1042,22 @@ export const adminResponses: EndpointResponsesMap = {
       body: { order: SAMPLE_FULL_ORDER },
     },
   ],
+  "POST /api/v1/admin/stops/{stopId}/emergency-cancel": [
+    {
+      name: "200 OK",
+      status: 200,
+      statusText: "OK",
+      schema: z.object({ order: fullParentOrderRowSchema }).strict(),
+      body: {
+        order: {
+          ...SAMPLE_FULL_ORDER,
+          status: "cancelled",
+          cancelledAt: "2026-12-27T14:20:00.000Z",
+          cancelReason: "إلغاء طارئ من الإدارة",
+        },
+      },
+    },
+  ],
   "GET /api/v1/admin/commission/claims": [
     {
       name: "200 OK",
@@ -1166,7 +1182,6 @@ export const adminResponses: EndpointResponsesMap = {
                 categoryName: z.string(),
                 receivedStops: z.number().int(),
                 lostStops: z.number().int(),
-                shortStops: z.number().int(),
                 lostRatioPercent: z.number(),
                 flagged: z.boolean(),
                 lastNotifiedAt: nullableIsoDateTimeSchema,
@@ -1188,7 +1203,6 @@ export const adminResponses: EndpointResponsesMap = {
             categoryName: "سوبر ماركت",
             receivedStops: 20,
             lostStops: 4,
-            shortStops: 1,
             lostRatioPercent: 20,
             flagged: true,
             lastNotifiedAt: null,

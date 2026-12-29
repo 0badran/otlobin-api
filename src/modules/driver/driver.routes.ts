@@ -21,8 +21,7 @@ import { isStopDropped } from "../../services/order-lifecycle.service.ts";
 import { buildEtaRangeMinutes, getRoadRoute } from "../../services/routing.service.ts";
 import { getSocketIO } from "../../realtime/socket.ts";
 import { MESSAGES } from "../../locales/ar.ts";
-import { badRequest, notFound } from "../../utils/errors.ts";
-import { ageFromBirthDate } from "../../utils/validation.ts";
+import { badRequest } from "../../utils/errors.ts";
 import {
   driverLocationBody,
   driverPasswordBody,
@@ -32,9 +31,12 @@ import {
   parentOrderIdParam,
 } from "./driver.schema.ts";
 import {
+  arriveAtReturnStop,
   arriveAtStop,
   completeOrderDelivery,
   failOrderDelivery,
+  getDriverProfile,
+  updateDriverProfile,
 } from "./driver.service.ts";
 
 export const driverRouter = Router();
@@ -113,58 +115,12 @@ driverRouter.post("/location", validate({ body: driverLocationBody }), async (re
 });
 
 driverRouter.get("/profile", async (req, res) => {
-  const [row] = await db
-    .select({
-      id: users.id,
-      name: users.name,
-      phone: users.phone,
-      hasDefaultPassword: users.hasDefaultPassword,
-      vehicleType: driverProfiles.vehicleType,
-      isAvailable: driverProfiles.isAvailable,
-      photoUrl: driverProfiles.photoUrl,
-      birthDate: driverProfiles.birthDate,
-      currentLat: driverProfiles.currentLat,
-      currentLng: driverProfiles.currentLng,
-      lastLocationAt: driverProfiles.lastLocationAt,
-    })
-    .from(users)
-    .leftJoin(driverProfiles, eq(driverProfiles.userId, users.id))
-    .where(eq(users.id, req.user!.id));
-
-  if (!row) {
-    throw notFound(MESSAGES.driver.profileNotFound);
-  }
-
-  res.json({
-    profile: { ...row, age: row.birthDate ? ageFromBirthDate(row.birthDate) : null },
-  });
+  res.json({ profile: await getDriverProfile(req.user!.id) });
 });
 
 driverRouter.patch("/profile", validate({ body: driverProfileBody }), async (req, res) => {
   const body = req.body as z.infer<typeof driverProfileBody>;
-
-  if (body.birthDate !== undefined) {
-    await db
-      .update(driverProfiles)
-      .set({ birthDate: body.birthDate })
-      .where(eq(driverProfiles.userId, req.user!.id));
-  }
-
-  const [profile] = await db
-    .select()
-    .from(driverProfiles)
-    .where(eq(driverProfiles.userId, req.user!.id));
-
-  res.json({
-    profile: {
-      userId: req.user!.id,
-      photoUrl: profile?.photoUrl ?? null,
-      birthDate: profile?.birthDate ?? null,
-      age: profile?.birthDate ? ageFromBirthDate(profile.birthDate) : null,
-      vehicleType: profile?.vehicleType ?? null,
-      isAvailable: profile?.isAvailable ?? false,
-    },
-  });
+  res.json({ profile: await updateDriverProfile(req.user!.id, body) });
 });
 
 driverRouter.post("/profile/photo", imageUpload.single("photo"), async (req, res) => {
@@ -213,10 +169,8 @@ driverRouter.patch(
 /**
  * Everything the driver has to work, and only that: the company assigns, so there is no pool.
  *
- * The customer's address and phone stay hidden until the last store's pickup OTP has been verified,
- * which is exactly when the order becomes out_for_delivery. Until then the driver gets the stops he
- * has to visit and a pickup counter; he has no reason to call the customer before he is carrying
- * the goods.
+ * The customer's address and phone are visible immediately once the driver is assigned to the
+ * order across all active statuses (`driver_assigned`, `in_pickup`, `out_for_delivery`, `returning`).
  */
 driverRouter.get("/orders/active", async (req, res) => {
   const orders = await db
@@ -255,22 +209,18 @@ driverRouter.get("/orders/active", async (req, res) => {
         .map((s) => ({ ...s.stop, storeName: s.storeName, storeAddress: s.storeAddress }));
       const activeStops = orderStops.filter((s) => !isStopDropped(s.status));
       const pickedUpStops = activeStops.filter((s) => s.status === STOP_STATUSES.PICKED_UP).length;
-      const customerUnlocked = order.status === PARENT_ORDER_STATUSES.OUT_FOR_DELIVERY;
       const customer = customerById.get(order.customerId);
-      const { addressSnapshot, ...rest } = order;
 
       return {
-        ...rest,
+        ...order,
         pickupProgress: { pickedUpStops, totalStops: activeStops.length },
-        addressSnapshot: customerUnlocked ? addressSnapshot : null,
-        customer:
-          customerUnlocked && customer
-            ? {
-                name: customer.name,
-                phone: addressSnapshot?.phone ?? customer.phone,
-                secondaryPhone: addressSnapshot?.secondaryPhone ?? null,
-              }
-            : null,
+        customer: customer
+          ? {
+              name: customer.name,
+              phone: order.addressSnapshot?.phone ?? customer.phone,
+              secondaryPhone: order.addressSnapshot?.secondaryPhone ?? null,
+            }
+          : null,
         stops: orderStops,
       };
     }),
@@ -283,6 +233,16 @@ driverRouter.post(
   async (req, res) => {
     const { lat, lng } = req.body as z.infer<typeof driverLocationBody>;
     const result = await arriveAtStop(req.user!.id, Number(req.params.stopId), lat, lng);
+    res.json(result);
+  },
+);
+
+driverRouter.post(
+  "/stops/:stopId/arrive-return",
+  validate({ params: driverStopIdParam, body: driverLocationBody }),
+  async (req, res) => {
+    const { lat, lng } = req.body as z.infer<typeof driverLocationBody>;
+    const result = await arriveAtReturnStop(req.user!.id, Number(req.params.stopId), lat, lng);
     res.json(result);
   },
 );

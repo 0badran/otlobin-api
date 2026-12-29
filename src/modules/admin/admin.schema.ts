@@ -298,3 +298,11 @@ export const returnsQuerySchema = z
     (data) => !data.from || !data.to || data.from.getTime() < data.to.getTime(),
     { message: MESSAGES.validation.fromBeforeTo, path: ["to"] },
   );
+
+export const adminStopIdParam = z.object({
+  stopId: positiveIntIdSchema,
+});
+
+export const emergencyCancelStopBody = z.object({
+  reason: z.string().trim().min(2).max(500).optional(),
+});

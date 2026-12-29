@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { DELIVERY_FAILURE_REASONS } from "../../config/constants.ts";
+import { MESSAGES } from "../../locales/ar.ts";
 import {
   birthDateSchema,
   latSchema,
@@ -21,10 +22,16 @@ export const driverLocationBody = z.object({
   lng: lngSchema,
 });
 
-/** Optional profile fields a driver maintains themselves. */
-export const driverProfileBody = z.object({
-  birthDate: birthDateSchema.nullable().optional(),
-});
+/** Profile fields a driver maintains themselves (age is derived from birthDate, never accepted). */
+export const driverProfileBody = z
+  .object({
+    name: z.string().trim().min(2).max(120).optional(),
+    birthDate: birthDateSchema.nullable().optional(),
+  })
+  .strict()
+  .refine((data) => data.name !== undefined || data.birthDate !== undefined, {
+    message: MESSAGES.common.nothingToUpdate,
+  });
 
 export const driverPasswordBody = z.object({
   currentPassword: z.string().min(1).max(100),

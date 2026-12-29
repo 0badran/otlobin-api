@@ -47,11 +47,12 @@ export const createCompanyDriverBody = z.object({
 });
 
 /**
- * The company runs its own staff: whether a driver is on duty (isAvailable) is its call, not the
- * driver's, alongside deactivating him and setting his vehicle.
+ * The company runs its own staff: whether a driver is on duty (isAvailable), his phone number,
+ * deactivating him and setting his vehicle are all the company's call.
  */
 export const updateCompanyDriverBody = z
   .object({
+    phone: egyptPhoneSchema.optional(),
     isActive: z.boolean().optional(),
     isAvailable: z.boolean().optional(),
     vehicleType: z
@@ -60,6 +61,7 @@ export const updateCompanyDriverBody = z
   })
   .refine(
     (data) =>
+      data.phone !== undefined ||
       data.isActive !== undefined ||
       data.isAvailable !== undefined ||
       data.vehicleType !== undefined,

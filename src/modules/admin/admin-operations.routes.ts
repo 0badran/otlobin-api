@@ -4,8 +4,10 @@ import { alias } from "drizzle-orm/pg-core";
 import { Router } from "express";
 import { z } from "zod";
 import {
+  BRAND_NAME_AR,
   GOODS_TAKEN_STOP_STATUSES,
   PARENT_ORDER_STATUSES,
+  STOP_STATUSES,
   STORE_JOIN_REQUEST_STATUSES,
   STORE_STAFF_ROLES,
   USER_ROLES,
@@ -37,10 +39,16 @@ import {
 import { sendStoreJoinDecisionEmail } from "../../services/email.service.ts";
 import { reverseGeocode } from "../../services/geocoding.service.ts";
 import { deleteUploadedFile, saveCompressedImage } from "../../services/image.service.ts";
-import { notifyDriverAssigned } from "../../services/notification.service.ts";
+import {
+  emitAndPushToStore,
+  emitAndPushToUser,
+  notifyDriverAssigned,
+  notifyOrderStatusChanged,
+} from "../../services/notification.service.ts";
 import {
   listReturnedStops,
   revokePendingStopPickupOtps,
+  syncParentOrderTotalsAndState,
 } from "../../services/order-lifecycle.service.ts";
 import { listStoreReliability } from "../../services/store-reliability.service.ts";
 import { MESSAGES } from "../../locales/ar.ts";
@@ -52,10 +60,12 @@ import {
   adminClaimListQuery,
   adminIdParam,
   adminOrdersQuerySchema,
+  adminStopIdParam,
   approveStoreJoinRequestBody,
   banCustomerBody,
   codBlockBody,
   createStoreBody,
+  emergencyCancelStopBody,
   productCommissionBody,
   reassignDriverBody,
   rejectClaimBody,
@@ -775,6 +785,121 @@ adminOperationsRouter.post(
     // Same brief the company assignment sends, so the replacement driver has the stops and amounts.
     await notifyDriverAssigned(orderId, newDriverId);
     res.json({ order: updated });
+  },
+);
+
+adminOperationsRouter.post(
+  "/stops/:stopId/emergency-cancel",
+  validate({ params: adminStopIdParam, body: emergencyCancelStopBody }),
+  async (req, res) => {
+    const stopId = Number(req.params.stopId);
+    const { reason } = req.body as z.infer<typeof emergencyCancelStopBody>;
+    const effectiveReason = reason ?? MESSAGES.store.defaultEmergencyCancelReason;
+
+    const { outcome, storeId, stopCode } = await db.transaction(async (tx) => {
+      const [stop] = await tx
+        .select()
+        .from(orderStops)
+        .where(eq(orderStops.id, stopId))
+        .for("update");
+      if (!stop) {
+        throw notFound(MESSAGES.common.stopNotFound);
+      }
+      if (stop.status !== STOP_STATUSES.ACCEPTED && stop.status !== STOP_STATUSES.DRIVER_ARRIVED) {
+        throw badRequest(MESSAGES.store.emergencyCancelBeforePickupOnly, "INVALID_STOP_STATE");
+      }
+
+      await revokePendingStopPickupOtps(tx, [stopId], { onlyUnverified: true });
+
+      await tx
+        .update(stores)
+        .set({ emergencyCancelCount: sql`${stores.emergencyCancelCount} + 1` })
+        .where(eq(stores.id, stop.storeId));
+
+      await tx
+        .update(orderStops)
+        .set({
+          status: STOP_STATUSES.EMERGENCY_CANCELLED,
+          customerResolutionPending: false,
+          subtotalPiasters: 0,
+          commissionPiasters: 0,
+          driverPayStorePiasters: 0,
+          cancelReason: effectiveReason,
+          updatedAt: new Date(),
+        })
+        .where(eq(orderStops.id, stopId));
+
+      const sync = await syncParentOrderTotalsAndState(tx, stop.parentOrderId, {
+        actorUserId: req.user!.id,
+        actorRole: req.user!.role,
+        note: reason ?? "Admin emergency cancel",
+        cancelReason: effectiveReason,
+      });
+
+      return { outcome: sync, storeId: stop.storeId, stopCode: stop.stopCode };
+    });
+
+    await emitAndPushToStore(
+      storeId,
+      "store:stop_cancelled",
+      {
+        parentOrderId: outcome.order.id,
+        stopId,
+        stopCode,
+        reason: effectiveReason,
+      },
+      {
+        title: `${BRAND_NAME_AR} - إلغاء محطة طارئ`,
+        body: `تم إلغاء المحطة ${stopCode} من قِبل الإدارة: ${effectiveReason}`,
+      },
+    );
+
+    if (outcome.newStatus === PARENT_ORDER_STATUSES.CANCELLED) {
+      await notifyOrderStatusChanged({
+        status: PARENT_ORDER_STATUSES.CANCELLED,
+        previousStatus: outcome.previousStatus,
+        order: outcome.order,
+        stopId,
+      });
+    } else if (outcome.newStatus === PARENT_ORDER_STATUSES.OUT_FOR_DELIVERY) {
+      await notifyOrderStatusChanged({
+        status: PARENT_ORDER_STATUSES.OUT_FOR_DELIVERY,
+        previousStatus: outcome.previousStatus,
+        order: outcome.order,
+        source: "stop_updated",
+        stopId,
+        notifyCustomerEmergencyUpdate: true,
+      });
+    } else {
+      await emitAndPushToUser(
+        outcome.order.customerId,
+        "order:updated",
+        { parentOrderId: outcome.order.id, status: outcome.newStatus },
+        {
+          title: MESSAGES.notifications.customerOrderUpdatedTitle,
+          body: MESSAGES.notifications.customerEmergencyCancelUpdateBody(
+            outcome.order.totalCustomerDuePiasters / 100,
+          ),
+        },
+      );
+      if (outcome.order.driverId) {
+        await emitAndPushToUser(outcome.order.driverId, "order:updated", {
+          parentOrderId: outcome.order.id,
+          stopId,
+          status: outcome.newStatus,
+        });
+      }
+    }
+
+    if (outcome.newStatus === PARENT_ORDER_STATUSES.READY_FOR_DRIVER) {
+      await notifyOrderStatusChanged({
+        status: PARENT_ORDER_STATUSES.READY_FOR_DRIVER,
+        previousStatus: outcome.previousStatus,
+        order: outcome.order,
+      });
+    }
+
+    res.json({ order: outcome.order });
   },
 );
 

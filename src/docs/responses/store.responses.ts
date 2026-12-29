@@ -876,17 +876,6 @@ export const storeResponses: EndpointResponsesMap = {
       },
     },
   ],
-  "POST /api/v1/store/stops/{stopId}/report-shortage": [
-    {
-      name: "200 OK",
-      status: 200,
-      statusText: "OK",
-      schema: z.object({ order: storeSafeOrderSchema }).strict(),
-      body: {
-        order: STORE_SAFE_ORDER_EXAMPLE,
-      },
-    },
-  ],
   "POST /api/v1/store/stops/{stopId}/reject": [
     {
       name: "200 OK",
@@ -896,22 +885,6 @@ export const storeResponses: EndpointResponsesMap = {
       body: {
         order: { ...STORE_SAFE_ORDER_EXAMPLE, status: "awaiting_stores", driverId: null },
         replaced: true,
-      },
-    },
-  ],
-  "POST /api/v1/store/stops/{stopId}/emergency-cancel": [
-    {
-      name: "200 OK",
-      status: 200,
-      statusText: "OK",
-      schema: z.object({ order: storeSafeOrderSchema }).strict(),
-      body: {
-        order: {
-          ...STORE_SAFE_ORDER_EXAMPLE,
-          status: "cancelled",
-          cancelledAt: "2026-12-26T20:03:00.000Z",
-          cancelReason: "نفاد الكمية",
-        },
       },
     },
   ],

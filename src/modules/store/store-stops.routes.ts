@@ -2,7 +2,6 @@ import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { Router } from "express";
 import { z } from "zod";
 import {
-  BRAND_NAME_AR,
   LEDGER_ENTRY_TYPES,
   OTP_TYPES,
   PARENT_ORDER_STATUSES,
@@ -24,9 +23,7 @@ import { stopOtpVerifyLimiter } from "../../middlewares/rate-limit.middleware.ts
 import { validate } from "../../middlewares/validate.middleware.ts";
 import {
   announceStopRejection,
-  emitAndPushToUser,
   notifyCustomerItemDecisionResolved,
-  notifyCustomerStoreRemoved,
   notifyOrderStatusChanged,
 } from "../../services/notification.service.ts";
 import { rejectStopWithReplacement } from "../orders/replacement.service.ts";
@@ -39,7 +36,6 @@ import { getPlatformSettingsRow } from "../../services/cart-pricing.service.ts";
 import {
   isStopDropped,
   listReturnedStops,
-  revokePendingStopPickupOtps,
   syncParentOrderTotalsAndState,
   verifyStopOtpRecord,
 } from "../../services/order-lifecycle.service.ts";
@@ -50,7 +46,6 @@ import {
   getStoreId,
   otpBody,
   reasonBody,
-  shortageBody,
   stopIdParam,
   storeReturnsQuerySchema,
 } from "./store.schema.ts";
@@ -389,135 +384,6 @@ storeStopsRouter.post(
 );
 
 /**
- * A shortage after the store accepted, reported item by item with whatever it offers in place of
- * each. The order keeps moving; only the affected lines wait on the customer's stored preference.
- */
-storeStopsRouter.post(
-  "/stops/:stopId/report-shortage",
-  validate({ params: stopIdParam, body: shortageBody }),
-  async (req, res) => {
-    const storeId = getStoreId(req);
-    const stopId = Number(req.params.stopId);
-    const { unavailableItems } = req.body as z.infer<typeof shortageBody>;
-
-    const outcome = await db.transaction(async (tx) => {
-      const stop = await lockOwnedStoreStop(tx, stopId, storeId);
-      if (
-        stop.status !== STOP_STATUSES.ACCEPTED &&
-        stop.status !== STOP_STATUSES.DRIVER_ARRIVED
-      ) {
-        throw badRequest(
-          MESSAGES.store.shortageInvalidState,
-          "INVALID_STOP_STATE",
-        );
-      }
-
-      const [order] = await tx
-        .select()
-        .from(parentOrders)
-        .where(eq(parentOrders.id, stop.parentOrderId))
-        .for("update");
-      if (!order) throw notFound(MESSAGES.common.orderNotFound);
-
-      const now = new Date();
-      const [store] = await tx
-        .select({ name: stores.name })
-        .from(stores)
-        .where(eq(stores.id, storeId));
-      const storeName = store?.name ?? "";
-
-      const unavailability = await applyStopItemUnavailability(tx, {
-        order,
-        stop,
-        unavailableItems,
-        now,
-      });
-      const updatedStop = await recomputeStopTotals(tx, stopId, now);
-
-      // Nothing is left at this store: it supplied nothing, so its part comes off the order.
-      let dropped = false;
-      if (updatedStop.subtotalPiasters === 0) {
-        dropped = true;
-        await tx
-          .update(orderStops)
-          .set({
-            status: STOP_STATUSES.REJECTED,
-            customerResolutionPending: false,
-            cancelReason: "عدم توفر جميع الأصناف في المتجر",
-            cancelReasonCode: STOP_CANCEL_REASONS.STORE_SHORT,
-            updatedAt: now,
-          })
-          .where(eq(orderStops.id, stopId));
-        await revokePendingStopPickupOtps(tx, [stopId], { now });
-      }
-
-      const sync = await syncParentOrderTotalsAndState(tx, stop.parentOrderId, {
-        actorUserId: req.user!.id,
-        actorRole: req.user!.role,
-        note: dropped
-          ? `Store ${storeName} came up short on every item`
-          : `Store ${storeName} reported a shortage`,
-        cancelReason: "عدم توفر جميع الأصناف في المتجر",
-        now,
-      });
-
-      return { sync, unavailability, storeName, dropped };
-    });
-
-    await announceItemOutcomes({
-      order: outcome.sync.order,
-      storeName: outcome.storeName,
-      stopId,
-      outcome: outcome.unavailability,
-    });
-
-    if (outcome.dropped) {
-      if (outcome.sync.newStatus === PARENT_ORDER_STATUSES.CANCELLED) {
-        await notifyOrderStatusChanged({
-          status: PARENT_ORDER_STATUSES.CANCELLED,
-          previousStatus: outcome.sync.previousStatus,
-          order: outcome.sync.order,
-          stopId,
-        });
-      } else {
-        await notifyCustomerStoreRemoved({
-          customerId: outcome.sync.order.customerId,
-          parentOrderId: outcome.sync.order.id,
-          orderNumber: outcome.sync.order.orderNumber,
-          storeName: outcome.storeName,
-          totalCustomerDuePiasters: outcome.sync.order.totalCustomerDuePiasters,
-        });
-        if (outcome.sync.newStatus === PARENT_ORDER_STATUSES.OUT_FOR_DELIVERY) {
-          await notifyOrderStatusChanged({
-            status: PARENT_ORDER_STATUSES.OUT_FOR_DELIVERY,
-            previousStatus: outcome.sync.previousStatus,
-            order: outcome.sync.order,
-            source: "stop_updated",
-            stopId,
-          });
-        } else if (outcome.sync.order.driverId) {
-          await emitAndPushToUser(outcome.sync.order.driverId, "order:updated", {
-            parentOrderId: outcome.sync.order.id,
-            stopId,
-            status: outcome.sync.newStatus,
-          });
-        }
-      }
-    }
-
-    if (outcome.sync.newStatus === PARENT_ORDER_STATUSES.READY_FOR_DRIVER) {
-      await notifyOrderStatusChanged({
-        status: PARENT_ORDER_STATUSES.READY_FOR_DRIVER,
-        previousStatus: outcome.sync.previousStatus,
-        order: outcome.sync.order,
-      });
-    }
-
-    res.json({ order: toStoreParentOrderSummary(outcome.sync.order) });
-  },
-);
-
-/**
  * The store refuses the stop. The stop is paid nothing and earns no commission, and the platform
  * looks for another store of the same category that carries the same items at no higher a price.
  * When one is found the stop moves there; when none is, the part comes off the order and the rest
@@ -569,93 +435,6 @@ storeStopsRouter.post(
       order: toStoreParentOrderSummary(rejection.order),
       replaced: rejection.replacement !== null,
     });
-  },
-);
-
-storeStopsRouter.post(
-  "/stops/:stopId/emergency-cancel",
-  validate({ params: stopIdParam, body: reasonBody }),
-  async (req, res) => {
-    const storeId = getStoreId(req);
-    const stopId = Number(req.params.stopId);
-    const { reason } = req.body as z.infer<typeof reasonBody>;
-
-    const outcome = await db.transaction(async (tx) => {
-      const stop = await lockOwnedStoreStop(tx, stopId, storeId);
-      if (stop.status !== STOP_STATUSES.ACCEPTED && stop.status !== STOP_STATUSES.DRIVER_ARRIVED) {
-        throw badRequest(MESSAGES.store.emergencyCancelBeforePickupOnly, "INVALID_STOP_STATE");
-      }
-
-      await tx
-        .update(stores)
-        .set({ emergencyCancelCount: sql`${stores.emergencyCancelCount} + 1` })
-        .where(eq(stores.id, storeId));
-
-      await tx
-        .update(orderStops)
-        .set({
-          status: STOP_STATUSES.EMERGENCY_CANCELLED,
-          customerResolutionPending: false,
-          subtotalPiasters: 0,
-          commissionPiasters: 0,
-          driverPayStorePiasters: 0,
-          cancelReason: reason ?? MESSAGES.store.defaultEmergencyCancelReason,
-          updatedAt: new Date(),
-        })
-        .where(eq(orderStops.id, stopId));
-
-      return syncParentOrderTotalsAndState(tx, stop.parentOrderId, {
-        actorUserId: req.user!.id,
-        actorRole: req.user!.role,
-        note: reason ?? "Emergency cancel",
-        cancelReason: reason ?? MESSAGES.store.defaultEmergencyCancelReason,
-      });
-    });
-
-    if (outcome.newStatus === PARENT_ORDER_STATUSES.CANCELLED) {
-      await notifyOrderStatusChanged({
-        status: PARENT_ORDER_STATUSES.CANCELLED,
-        previousStatus: outcome.previousStatus,
-        order: outcome.order,
-        stopId,
-      });
-    } else if (outcome.newStatus === PARENT_ORDER_STATUSES.OUT_FOR_DELIVERY) {
-      await notifyOrderStatusChanged({
-        status: PARENT_ORDER_STATUSES.OUT_FOR_DELIVERY,
-        previousStatus: outcome.previousStatus,
-        order: outcome.order,
-        source: "stop_updated",
-        stopId,
-        notifyCustomerEmergencyUpdate: true,
-      });
-    } else {
-      await emitAndPushToUser(
-        outcome.order.customerId,
-        "order:updated",
-        { parentOrderId: outcome.order.id, status: outcome.newStatus },
-        {
-          title: `${BRAND_NAME_AR} - تحديث على طلبك`,
-          body: `حدث إلغاء طارئ في أحد المحلات؛ تم تحديث الفاتورة إلى ${outcome.order.totalCustomerDuePiasters / 100} ج.`,
-        },
-      );
-      if (outcome.order.driverId) {
-        await emitAndPushToUser(outcome.order.driverId, "order:updated", {
-          parentOrderId: outcome.order.id,
-          stopId,
-          status: outcome.newStatus,
-        });
-      }
-    }
-
-    if (outcome.newStatus === PARENT_ORDER_STATUSES.READY_FOR_DRIVER) {
-      await notifyOrderStatusChanged({
-        status: PARENT_ORDER_STATUSES.READY_FOR_DRIVER,
-        previousStatus: outcome.previousStatus,
-        order: outcome.order,
-      });
-    }
-
-    res.json({ order: toStoreParentOrderSummary(outcome.order) });
   },
 );
 

@@ -97,9 +97,25 @@ const driverStopRowSchema = z
   })
   .strict();
 
+const driverProfileViewSchema = z
+  .object({
+    id: z.number().int(),
+    name: z.string(),
+    phone: z.string().nullable(),
+    hasDefaultPassword: z.boolean(),
+    vehicleType: vehicleTypeSchema.nullable(),
+    isAvailable: z.boolean().nullable(),
+    photoUrl: z.string().nullable(),
+    birthDate: nullableIsoDateSchema,
+    currentLat: z.number().nullable(),
+    currentLng: z.number().nullable(),
+    lastLocationAt: nullableIsoDateTimeSchema,
+    age: z.number().int().nullable(),
+  })
+  .strict();
+
 const driverActiveOrderSchema = fullParentOrderRowSchema
   .extend({
-    addressSnapshot: addressSnapshotSchema.nullable(),
     pickupProgress: z
       .object({
         pickedUpStops: z.number().int(),
@@ -196,20 +212,23 @@ export const driverResponses: EndpointResponsesMap = {
   ],
   "GET /api/v1/driver/orders/active": [
     {
-      name: "200 OK (Before Pickup — Customer Hidden)",
+      name: "200 OK (Assigned — Customer Visible Immediately)",
       status: 200,
       statusText: "OK",
       schema: z.object({ orders: z.array(driverActiveOrderSchema) }).strict(),
-      description: "Customer contact and addressSnapshot stay null until status becomes out_for_delivery.",
+      description: "Customer contact and addressSnapshot are visible immediately upon driver assignment.",
       body: {
         orders: [
           {
             ...SAMPLE_PARENT_ORDER,
             status: "driver_assigned",
             deliveredAt: null,
-            addressSnapshot: null,
             pickupProgress: { pickedUpStops: 0, totalStops: 1 },
-            customer: null,
+            customer: {
+              name: "محمد علي",
+              phone: "01012345678",
+              secondaryPhone: null,
+            },
             stops: [
               {
                 id: 88,
@@ -331,6 +350,37 @@ export const driverResponses: EndpointResponsesMap = {
       },
     },
   ],
+  "POST /api/v1/driver/stops/{stopId}/arrive-return": [
+    {
+      name: "200 OK",
+      status: 200,
+      statusText: "OK",
+      schema: z
+        .object({
+          stopId: z.number().int(),
+          stopCode: z.string(),
+          storeName: z.string(),
+          driverPayStorePiasters: z.number().int(),
+          returnCode: z.string(),
+          distanceMeters: z.number(),
+          isOutOfGeofence: z.boolean(),
+          parentOrderId: z.number().int(),
+          storeId: z.number().int(),
+        })
+        .strict(),
+      body: {
+        stopId: 88,
+        stopCode: "OI-482910-1",
+        storeName: "سوبر ماركت البركة",
+        driverPayStorePiasters: 8100,
+        returnCode: "4321",
+        distanceMeters: 35,
+        isOutOfGeofence: false,
+        parentOrderId: 42,
+        storeId: 1,
+      },
+    },
+  ],
   "POST /api/v1/driver/orders/{parentOrderId}/deliver": [
     {
       name: "200 OK",
@@ -348,13 +398,12 @@ export const driverResponses: EndpointResponsesMap = {
       schema: z
         .object({
           order: fullParentOrderRowSchema,
-          returnOtps: z.array(
+          returningStops: z.array(
             z
               .object({
                 stopId: z.number().int(),
                 storeId: z.number().int(),
                 stopCode: z.string(),
-                returnCode: z.string(),
               })
               .strict(),
           ),
@@ -364,8 +413,8 @@ export const driverResponses: EndpointResponsesMap = {
         .strict(),
       body: {
         order: { ...SAMPLE_PARENT_ORDER, status: "returning", deliveredAt: null },
-        returnOtps: [
-          { stopId: 88, storeId: 1, stopCode: "OI-482910-1", returnCode: "4321" },
+        returningStops: [
+          { stopId: 88, storeId: 1, stopCode: "OI-482910-1" },
         ],
         customerAutoBanned: false,
         addedDebtPiasters: 1500,
@@ -377,26 +426,7 @@ export const driverResponses: EndpointResponsesMap = {
       name: "200 OK",
       status: 200,
       statusText: "OK",
-      schema: z
-        .object({
-          profile: z
-            .object({
-              id: z.number().int(),
-              name: z.string(),
-              phone: z.string().nullable(),
-              hasDefaultPassword: z.boolean(),
-              vehicleType: vehicleTypeSchema.nullable(),
-              isAvailable: z.boolean().nullable(),
-              photoUrl: z.string().nullable(),
-              birthDate: nullableIsoDateSchema,
-              currentLat: z.number().nullable(),
-              currentLng: z.number().nullable(),
-              lastLocationAt: nullableIsoDateTimeSchema,
-              age: z.number().int().nullable(),
-            })
-            .strict(),
-        })
-        .strict(),
+      schema: z.object({ profile: driverProfileViewSchema }).strict(),
       body: {
         profile: {
           id: 17,
@@ -420,28 +450,21 @@ export const driverResponses: EndpointResponsesMap = {
       name: "200 OK",
       status: 200,
       statusText: "OK",
-      schema: z
-        .object({
-          profile: z
-            .object({
-              userId: z.number().int(),
-              photoUrl: z.string().nullable(),
-              birthDate: nullableIsoDateSchema,
-              age: z.number().int().nullable(),
-              vehicleType: vehicleTypeSchema.nullable(),
-              isAvailable: z.boolean(),
-            })
-            .strict(),
-        })
-        .strict(),
+      schema: z.object({ profile: driverProfileViewSchema }).strict(),
       body: {
         profile: {
-          userId: 17,
-          photoUrl: "/uploads/drivers/driver-17.webp",
-          birthDate: "1998-05-14",
-          age: 28,
+          id: 17,
+          name: "محمود السيد",
+          phone: "01098765432",
+          hasDefaultPassword: false,
           vehicleType: "motorcycle",
           isAvailable: true,
+          photoUrl: "/uploads/drivers/driver-17.webp",
+          birthDate: "1998-05-14",
+          currentLat: 31.0962,
+          currentLng: 31.3021,
+          lastLocationAt: "2026-12-27T14:15:00.000Z",
+          age: 28,
         },
       },
     },

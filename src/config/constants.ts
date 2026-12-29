@@ -150,13 +150,11 @@ export type SubstitutionDecisionStatus =
 
 /**
  * Why a stop left the order. Every cancellation records one of these, so the money can follow the
- * fault: a store that rejected before accepting earns nothing, a store that came up short after
- * accepting is paid for what it supplied, and a part cancelled by the platform or the customer
- * still owes the store what it prepared.
+ * fault: a store that rejected before accepting earns nothing, and a part cancelled by the platform
+ * or the customer still owes the store what it prepared.
  */
 export const STOP_CANCEL_REASONS = {
   STORE_REJECTED: "store_rejected",
-  STORE_SHORT: "store_short",
   PLATFORM: "platform",
   CUSTOMER: "customer",
 } as const;

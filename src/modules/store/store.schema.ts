@@ -169,10 +169,6 @@ export const acceptStopBody = z
   // A store that sends no body at all is accepting in full, which is the common answer.
   .default({ unavailableItems: [] });
 
-export const shortageBody = z.object({
-  unavailableItems: z.array(unavailableItemInput).min(1).max(100),
-});
-
 export const reasonBody = z.object({
   reason: z.string().trim().min(2).max(500).optional(),
 });

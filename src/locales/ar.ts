@@ -132,6 +132,7 @@ export const MESSAGES = {
     profileNotFound: "ملف المندوب غير موجود",
     assignedStopNotFound: "المحطة المعيّنة غير موجودة لهذا المندوب",
     stopNotReadyForArrival: "المحطة غير جاهزة لتأكيد وصول المندوب",
+    stopNotReadyForReturnArrival: "المحطة ليست في حالة إرجاع لتأكيد وصول المندوب",
     outOfGeofence: (distanceMeters: number, maxMeters: number) =>
       `أنت على بُعد ${distanceMeters} متر من المتجر (الحد الأقصى المسموح به ${maxMeters} متر)`,
     assignedOrderNotFound: "الطلب المعيّن غير موجود",
@@ -155,8 +156,6 @@ export const MESSAGES = {
     productArchived: "تم أرشفة المنتج بنجاح",
     stopNotAwaitingConfirmation: "المحطة ليست بانتظار تأكيد المتجر",
     halfItemsUnavailableReason: "تعذر على المتجر توفير نصف أصناف الطلب أو أكثر",
-    shortageInvalidState:
-      "يمكن الإبلاغ عن النواقص فقط بعد قبول المتجر للطلب وقبل استلام المندوب للبضائع",
     stopCannotBeRejected: "لا يمكن رفض المحطة في حالتها الحالية",
     defaultRejectReason: "تعذر قبول الطلب من المتجر",
     emergencyCancelBeforePickupOnly: "الإلغاء الطارئ مسموح به قبل الاستلام فقط",

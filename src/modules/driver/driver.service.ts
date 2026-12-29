@@ -32,7 +32,57 @@ import { generateNumericOtp, hashOtp } from "../../services/otp.service.ts";
 import { getOrderDeliveryFeeTotal } from "../../services/pricing.service.ts";
 import { decryptStopOtp, encryptStopOtp } from "../../services/token.service.ts";
 import { MESSAGES } from "../../locales/ar.ts";
-import { badRequest, conflict, notFound } from "../../utils/errors.ts";
+import { badRequest, notFound } from "../../utils/errors.ts";
+import { ageFromBirthDate } from "../../utils/validation.ts";
+
+export async function getDriverProfile(driverId: number) {
+  const [row] = await db
+    .select({
+      id: users.id,
+      name: users.name,
+      phone: users.phone,
+      hasDefaultPassword: users.hasDefaultPassword,
+      vehicleType: driverProfiles.vehicleType,
+      isAvailable: driverProfiles.isAvailable,
+      photoUrl: driverProfiles.photoUrl,
+      birthDate: driverProfiles.birthDate,
+      currentLat: driverProfiles.currentLat,
+      currentLng: driverProfiles.currentLng,
+      lastLocationAt: driverProfiles.lastLocationAt,
+    })
+    .from(users)
+    .leftJoin(driverProfiles, eq(driverProfiles.userId, users.id))
+    .where(eq(users.id, driverId));
+
+  if (!row) {
+    throw notFound(MESSAGES.driver.profileNotFound);
+  }
+
+  return { ...row, age: row.birthDate ? ageFromBirthDate(row.birthDate) : null };
+}
+
+export async function updateDriverProfile(
+  driverId: number,
+  input: { name?: string; birthDate?: string | null },
+) {
+  await db.transaction(async (tx) => {
+    if (input.name !== undefined) {
+      await tx
+        .update(users)
+        .set({ name: input.name, updatedAt: new Date() })
+        .where(eq(users.id, driverId));
+    }
+
+    if (input.birthDate !== undefined) {
+      await tx
+        .update(driverProfiles)
+        .set({ birthDate: input.birthDate })
+        .where(eq(driverProfiles.userId, driverId));
+    }
+  });
+
+  return getDriverProfile(driverId);
+}
 
 export async function arriveAtStop(driverId: number, stopId: number, lat: number, lng: number) {
   const result = await db.transaction(async (tx) => {
@@ -138,6 +188,105 @@ export async function arriveAtStop(driverId: number, stopId: number, lat: number
   await emitAndPushToStore(result.storeId, "store:driver_arrived", {
     stopId: result.stopId,
     stopCode: result.stopCode,
+  });
+
+  return result;
+}
+
+export async function arriveAtReturnStop(driverId: number, stopId: number, lat: number, lng: number) {
+  const result = await db.transaction(async (tx) => {
+    const settings = await getPlatformSettingsRow(tx);
+    const [stop] = await tx.select().from(orderStops).where(eq(orderStops.id, stopId)).for("update");
+    if (!stop) throw notFound(MESSAGES.common.stopNotFound);
+
+    const [parent] = await tx.select().from(parentOrders).where(eq(parentOrders.id, stop.parentOrderId));
+    if (!parent || parent.driverId !== driverId) {
+      throw notFound(MESSAGES.driver.assignedStopNotFound);
+    }
+    if (stop.status !== STOP_STATUSES.RETURNING) {
+      throw badRequest(MESSAGES.driver.stopNotReadyForReturnArrival, "INVALID_STOP_STATE");
+    }
+
+    const [store] = await tx.select().from(stores).where(eq(stores.id, stop.storeId));
+    const distanceMeters = haversineDistanceMeters(lat, lng, store.lat, store.lng);
+    if (distanceMeters > settings.geofenceHardMeters) {
+      throw badRequest(
+        MESSAGES.driver.outOfGeofence(distanceMeters, settings.geofenceHardMeters),
+        "OUT_OF_GEOFENCE_HARD",
+      );
+    }
+
+    const isOutOfGeofence = distanceMeters > settings.geofenceSoftMeters;
+    const now = new Date();
+
+    await tx
+      .update(driverProfiles)
+      .set({ currentLat: lat, currentLng: lng, lastLocationAt: now })
+      .where(eq(driverProfiles.userId, driverId));
+
+    const [existingOtp] = await tx
+      .select()
+      .from(orderOtps)
+      .where(
+        and(
+          eq(orderOtps.orderStopId, stopId),
+          eq(orderOtps.driverId, driverId),
+          eq(orderOtps.otpType, OTP_TYPES.RETURN),
+          isNull(orderOtps.verifiedAt),
+          isNull(orderOtps.revokedAt),
+        ),
+      )
+      .orderBy(desc(orderOtps.id))
+      .limit(1);
+
+    let plainCode: string;
+    if (existingOtp && existingOtp.expiresAt.getTime() > now.getTime()) {
+      plainCode = decryptStopOtp(existingOtp.codeEncrypted);
+    } else {
+      plainCode = generateNumericOtp(4);
+      await tx.insert(orderOtps).values({
+        orderStopId: stopId,
+        driverId,
+        otpType: OTP_TYPES.RETURN,
+        codeHash: hashOtp(plainCode, `${stopId}:${OTP_TYPES.RETURN}`),
+        codeEncrypted: encryptStopOtp(plainCode),
+        expiresAt: new Date(now.getTime() + 6 * 60 * 60 * 1000),
+      });
+    }
+
+    return {
+      stopId,
+      stopCode: stop.stopCode,
+      storeName: store.name,
+      driverPayStorePiasters: stop.driverPayStorePiasters,
+      returnCode: plainCode,
+      distanceMeters,
+      isOutOfGeofence,
+      parentOrderId: parent.id,
+      storeId: store.id,
+    };
+  });
+
+  if (result.isOutOfGeofence) {
+    await emitAndPushToAdmins(
+      "admin:geofence_soft_warning",
+      {
+        parentOrderId: result.parentOrderId,
+        stopId: result.stopId,
+        driverId,
+        distanceMeters: result.distanceMeters,
+      },
+      {
+        title: `${BRAND_NAME_AR} - تنبيه موقع وصول سائق`,
+        body: `السائق أكد الوصول للمحطة ${result.stopCode} من مسافة ${result.distanceMeters} متر`,
+      },
+    );
+  }
+
+  await emitAndPushToStore(result.storeId, "store:driver_arrived", {
+    stopId: result.stopId,
+    stopCode: result.stopCode,
+    purpose: "return",
   });
 
   return result;
@@ -273,7 +422,7 @@ export async function failOrderDelivery(
       .from(orderStops)
       .where(and(eq(orderStops.parentOrderId, parentOrderId), eq(orderStops.status, STOP_STATUSES.PICKED_UP)));
 
-    const returnOtps: Array<{ stopId: number; storeId: number; stopCode: string; returnCode: string }> = [];
+    const returningStops: Array<{ stopId: number; storeId: number; stopCode: string }> = [];
     for (const stop of pickedUpStops) {
       await tx
         .update(orderStops)
@@ -284,16 +433,7 @@ export async function failOrderDelivery(
         })
         .where(eq(orderStops.id, stop.id));
 
-      const code = generateNumericOtp(4);
-      await tx.insert(orderOtps).values({
-        orderStopId: stop.id,
-        driverId,
-        otpType: OTP_TYPES.RETURN,
-        codeHash: hashOtp(code, `${stop.id}:${OTP_TYPES.RETURN}`),
-        codeEncrypted: encryptStopOtp(code),
-        expiresAt: new Date(now.getTime() + 6 * 60 * 60 * 1000),
-      });
-      returnOtps.push({ stopId: stop.id, storeId: stop.storeId, stopCode: stop.stopCode, returnCode: code });
+      returningStops.push({ stopId: stop.id, storeId: stop.storeId, stopCode: stop.stopCode });
     }
 
     const [driverRow] = await tx
@@ -368,7 +508,7 @@ export async function failOrderDelivery(
       note: input.note ?? input.reason,
     });
 
-    return { updatedOrder, returnOtps, customerAutoBanned, addedDebtPiasters };
+    return { updatedOrder, returningStops, customerAutoBanned, addedDebtPiasters };
   });
 
   if (result.customerAutoBanned) {
@@ -381,12 +521,12 @@ export async function failOrderDelivery(
     order: result.updatedOrder,
     customerAutoBanned: result.customerAutoBanned,
     addedDebtPiasters: result.addedDebtPiasters,
-    returnOtps: result.returnOtps,
+    returningStops: result.returningStops,
   });
 
   return {
     order: result.updatedOrder,
-    returnOtps: result.returnOtps,
+    returningStops: result.returningStops,
     customerAutoBanned: result.customerAutoBanned,
     addedDebtPiasters: result.addedDebtPiasters,
   };

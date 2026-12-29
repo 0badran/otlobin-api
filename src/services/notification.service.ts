@@ -220,6 +220,12 @@ export interface DriverAssignmentBrief {
   parentOrderId: number;
   orderNumber: string;
   areaName: string;
+  addressSnapshot: AddressSnapshot | null;
+  customer: {
+    name: string;
+    phone: string | null;
+    secondaryPhone: string | null;
+  } | null;
   storesCount: number;
   stops: DriverAssignmentStopBrief[];
   totalStorePayPiasters: number;
@@ -273,10 +279,23 @@ export async function loadDriverAssignmentBrief(
     .filter((row) => !isStopDropped(row.status))
     .map(({ status: _status, ...stop }) => stop);
 
+  const [customer] = await db
+    .select({ name: users.name, phone: users.phone })
+    .from(users)
+    .where(eq(users.id, order.customerId));
+
   return {
     parentOrderId: order.id,
     orderNumber: order.orderNumber,
     areaName: orderAreaLabel(order.addressSnapshot),
+    addressSnapshot: order.addressSnapshot,
+    customer: customer
+      ? {
+          name: customer.name,
+          phone: order.addressSnapshot?.phone ?? customer.phone,
+          secondaryPhone: order.addressSnapshot?.secondaryPhone ?? null,
+        }
+      : null,
     storesCount: stops.length,
     stops,
     totalStorePayPiasters: order.totalDriverPayStoresPiasters,
@@ -580,7 +599,7 @@ export type OrderStatusChangedNotification =
       };
       customerAutoBanned: boolean;
       addedDebtPiasters: number;
-      returnOtps: Array<{ storeId: number; stopId: number; stopCode: string }>;
+      returningStops: Array<{ storeId: number; stopId: number; stopCode: string }>;
     }
   | {
       status: typeof PARENT_ORDER_STATUSES.RETURNED;
@@ -735,7 +754,7 @@ export async function notifyOrderStatusChanged(
           },
         );
       }
-      for (const r of input.returnOtps) {
+      for (const r of input.returningStops) {
         await emitAndPushToStore(
           r.storeId,
           "store:return_incoming",
