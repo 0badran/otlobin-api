@@ -1,6 +1,7 @@
 import nodemailer, { type Transporter } from "nodemailer";
 import { BRAND_NAME } from "../config/constants.ts";
 import { env } from "../config/env.ts";
+import { MESSAGES } from "../locales/ar.ts";
 import { serviceUnavailable } from "../utils/errors.ts";
 import { logger } from "./notification.service.ts";
 
@@ -82,7 +83,7 @@ export async function sendEmailOtp(
 ): Promise<void> {
   if (!isEmailSenderConfigured()) {
     if (env.NODE_ENV === "production") {
-      throw serviceUnavailable("خدمة إرسال البريد الإلكتروني غير متاحة حالياً", "EMAIL_NOT_CONFIGURED");
+      throw serviceUnavailable(MESSAGES.auth.emailNotConfigured, "EMAIL_NOT_CONFIGURED");
     }
     logger.warn(
       { email, code, purpose, brand: BRAND_NAME },

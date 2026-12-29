@@ -1,13 +1,14 @@
 import type { NextFunction, Request, Response } from "express";
 import multer from "multer";
 import { logger } from "../services/notification.service.ts";
+import { MESSAGES } from "../locales/ar.ts";
 import { AppError } from "../utils/errors.ts";
 
 export function notFoundHandler(_req: Request, res: Response): void {
   res.status(404).json({
     error: {
       code: "ROUTE_NOT_FOUND",
-      message: "المسار المطلوب غير موجود",
+      message: MESSAGES.common.routeNotFound,
     },
   });
 }
@@ -47,7 +48,7 @@ export function errorHandler(
     res.status(400).json({
       error: {
         code: "UPLOAD_ERROR",
-        message: err.code === "LIMIT_FILE_SIZE" ? "حجم الصورة يتجاوز الحد المسموح به (5 ميجابايت)" : "فشل رفع الملف، يرجى التحقق من الملف المرفق",
+        message: err.code === "LIMIT_FILE_SIZE" ? MESSAGES.media.fileSizeExceeded : MESSAGES.media.uploadFailed,
       },
     });
     return;
@@ -58,7 +59,7 @@ export function errorHandler(
     res.status(409).json({
       error: {
         code: "SETTLEMENT_PERIOD_OVERLAP",
-        message: "فترة التسوية تتداخل مع تسوية أخرى قائمة",
+        message: MESSAGES.commissionClaims.settlementOverlap,
       },
     });
     return;
@@ -67,7 +68,7 @@ export function errorHandler(
     res.status(409).json({
       error: {
         code: "DUPLICATE_RESOURCE",
-        message: "هذا العنصر مسجل بالفعل",
+        message: MESSAGES.common.duplicateRecord,
       },
     });
     return;
@@ -76,7 +77,7 @@ export function errorHandler(
     res.status(400).json({
       error: {
         code: "CONSTRAINT_VIOLATION",
-        message: "البيانات المدخلة غير صالحة",
+        message: MESSAGES.common.invalidInput,
       },
     });
     return;
@@ -86,7 +87,7 @@ export function errorHandler(
   res.status(500).json({
     error: {
       code: "INTERNAL_SERVER_ERROR",
-      message: "حدث خطأ غير متوقع، يرجى المحاولة لاحقاً",
+      message: MESSAGES.common.unexpectedError,
     },
   });
 }

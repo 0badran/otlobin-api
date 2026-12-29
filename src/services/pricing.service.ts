@@ -2,6 +2,7 @@ import {
   DISCOUNT_TYPES,
   type DiscountType,
 } from "../config/constants.ts";
+import { MESSAGES } from "../locales/ar.ts";
 import { badRequest } from "../utils/errors.ts";
 
 /**
@@ -89,25 +90,25 @@ export function describeItemUnavailability(
   if (product.isArchived) {
     return {
       reason: ITEM_UNAVAILABILITY_REASONS.PRODUCT_ARCHIVED,
-      message: "تم حذف هذا المنتج من كتالوج المتجر",
+      message: MESSAGES.cart.unavailability.productArchived,
     };
   }
   if (!product.isAvailable) {
     return {
       reason: ITEM_UNAVAILABILITY_REASONS.PRODUCT_PAUSED,
-      message: "أوقف المتجر هذا المنتج مؤقتاً",
+      message: MESSAGES.cart.unavailability.productPaused,
     };
   }
   if (variant.isArchived) {
     return {
       reason: ITEM_UNAVAILABILITY_REASONS.VARIANT_ARCHIVED,
-      message: "تم حذف هذا الحجم من كتالوج المتجر",
+      message: MESSAGES.cart.unavailability.variantArchived,
     };
   }
   if (!variant.isAvailable) {
     return {
       reason: ITEM_UNAVAILABILITY_REASONS.VARIANT_PAUSED,
-      message: "هذا الحجم غير متوفر حالياً",
+      message: MESSAGES.cart.unavailability.variantPaused,
     };
   }
   return null;
@@ -119,7 +120,7 @@ export function describeItemUnavailability(
 export function assertMaxQtyPerOrder(
   maxQtyPerOrder: number | null,
   quantity: number,
-  message = `الحد الأقصى للكمية المسموح بها في الطلب هو ${maxQtyPerOrder}`,
+  message = MESSAGES.cart.maxQtyInOrder(maxQtyPerOrder),
 ): void {
   if (maxQtyPerOrder !== null && quantity > maxQtyPerOrder) {
     throw badRequest(message, "MAX_QTY_EXCEEDED");
@@ -283,12 +284,12 @@ export function buildPreparedStopItems(
 
   const items = lines.map(({ quantity, notes, product, variant }) => {
     if (!isCatalogItemAvailable(product, variant)) {
-      throw badRequest(`المنتج "${product.name}" غير متوفر حالياً`, "PRODUCT_UNAVAILABLE");
+      throw badRequest(MESSAGES.cart.productUnavailableNamed(product.name), "PRODUCT_UNAVAILABLE");
     }
     assertMaxQtyPerOrder(
       product.maxQtyPerOrder,
       quantity,
-      `الحد الأقصى للكمية من المنتج "${product.name}" هو ${product.maxQtyPerOrder}`,
+      MESSAGES.cart.maxQtyForProduct(product.name, product.maxQtyPerOrder),
     );
 
     const finalUnit = getVariantNetPrice(variant, now);

@@ -43,6 +43,7 @@ import {
   syncParentOrderTotalsAndState,
   verifyStopOtpRecord,
 } from "../../services/order-lifecycle.service.ts";
+import { MESSAGES } from "../../locales/ar.ts";
 import { badRequest, notFound } from "../../utils/errors.ts";
 import {
   acceptStopBody,
@@ -136,7 +137,7 @@ async function lockOwnedStoreStop(tx: DbTransaction, stopId: number, storeId: nu
     .from(orderStops)
     .where(and(eq(orderStops.id, stopId), eq(orderStops.storeId, storeId)))
     .for("update");
-  if (!stop) throw notFound("Order stop not found");
+  if (!stop) throw notFound(MESSAGES.common.stopNotFound);
   return stop;
 }
 
@@ -273,7 +274,7 @@ storeStopsRouter.post(
     const outcome = await db.transaction(async (tx) => {
       const stop = await lockOwnedStoreStop(tx, stopId, storeId);
       if (stop.status !== STOP_STATUSES.AWAITING_STORE) {
-        throw badRequest("Stop is not awaiting store confirmation", "INVALID_STOP_STATE");
+        throw badRequest(MESSAGES.store.stopNotAwaitingConfirmation, "INVALID_STOP_STATE");
       }
 
       const [order] = await tx
@@ -281,7 +282,7 @@ storeStopsRouter.post(
         .from(parentOrders)
         .where(eq(parentOrders.id, stop.parentOrderId))
         .for("update");
-      if (!order) throw notFound("Order not found");
+      if (!order) throw notFound(MESSAGES.common.orderNotFound);
 
       const settings = await getPlatformSettingsRow(tx);
       const now = new Date();
@@ -309,7 +310,7 @@ storeStopsRouter.post(
             replacementAttempts: settings.storeReplacementAttempts,
             fallbackCommissionBps: settings.fallbackCommissionBps,
             storeSlaMinutes: settings.storeSlaMinutes,
-            reason: "تعذر على المتجر توفير نصف أصناف الطلب أو أكثر",
+            reason: MESSAGES.store.halfItemsUnavailableReason,
             reasonCode: STOP_CANCEL_REASONS.STORE_REJECTED,
             now,
             actorUserId: req.user!.id,
@@ -406,7 +407,7 @@ storeStopsRouter.post(
         stop.status !== STOP_STATUSES.DRIVER_ARRIVED
       ) {
         throw badRequest(
-          "A shortage is reported after the store accepted and before the goods leave",
+          MESSAGES.store.shortageInvalidState,
           "INVALID_STOP_STATE",
         );
       }
@@ -416,7 +417,7 @@ storeStopsRouter.post(
         .from(parentOrders)
         .where(eq(parentOrders.id, stop.parentOrderId))
         .for("update");
-      if (!order) throw notFound("Order not found");
+      if (!order) throw notFound(MESSAGES.common.orderNotFound);
 
       const now = new Date();
       const [store] = await tx
@@ -533,7 +534,7 @@ storeStopsRouter.post(
     const rejection = await db.transaction(async (tx) => {
       const stop = await lockOwnedStoreStop(tx, stopId, storeId);
       if (stop.status !== STOP_STATUSES.AWAITING_STORE) {
-        throw badRequest("Stop cannot be rejected in its current state", "INVALID_STOP_STATE");
+        throw badRequest(MESSAGES.store.stopCannotBeRejected, "INVALID_STOP_STATE");
       }
 
       const [order] = await tx
@@ -541,7 +542,7 @@ storeStopsRouter.post(
         .from(parentOrders)
         .where(eq(parentOrders.id, stop.parentOrderId))
         .for("update");
-      if (!order) throw notFound("Order not found");
+      if (!order) throw notFound(MESSAGES.common.orderNotFound);
 
       const settings = await getPlatformSettingsRow(tx);
       await tx
@@ -555,7 +556,7 @@ storeStopsRouter.post(
         replacementAttempts: settings.storeReplacementAttempts,
         fallbackCommissionBps: settings.fallbackCommissionBps,
         storeSlaMinutes: settings.storeSlaMinutes,
-        reason: reason ?? "تعذر قبول الطلب من المتجر",
+        reason: reason ?? MESSAGES.store.defaultRejectReason,
         reasonCode: STOP_CANCEL_REASONS.STORE_REJECTED,
         now: new Date(),
         actorUserId: req.user!.id,
@@ -582,7 +583,7 @@ storeStopsRouter.post(
     const outcome = await db.transaction(async (tx) => {
       const stop = await lockOwnedStoreStop(tx, stopId, storeId);
       if (stop.status !== STOP_STATUSES.ACCEPTED && stop.status !== STOP_STATUSES.DRIVER_ARRIVED) {
-        throw badRequest("Emergency cancel is only allowed before pickup", "INVALID_STOP_STATE");
+        throw badRequest(MESSAGES.store.emergencyCancelBeforePickupOnly, "INVALID_STOP_STATE");
       }
 
       await tx
@@ -598,7 +599,7 @@ storeStopsRouter.post(
           subtotalPiasters: 0,
           commissionPiasters: 0,
           driverPayStorePiasters: 0,
-          cancelReason: reason ?? "إلغاء طارئ من المتجر",
+          cancelReason: reason ?? MESSAGES.store.defaultEmergencyCancelReason,
           updatedAt: new Date(),
         })
         .where(eq(orderStops.id, stopId));
@@ -607,7 +608,7 @@ storeStopsRouter.post(
         actorUserId: req.user!.id,
         actorRole: req.user!.role,
         note: reason ?? "Emergency cancel",
-        cancelReason: reason ?? "إلغاء طارئ من المتجر",
+        cancelReason: reason ?? MESSAGES.store.defaultEmergencyCancelReason,
       });
     });
 
@@ -670,7 +671,7 @@ storeStopsRouter.post(
     const result = await db.transaction(async (tx) => {
       const stop = await lockOwnedStoreStop(tx, stopId, storeId);
       if (stop.status !== STOP_STATUSES.DRIVER_ARRIVED) {
-        throw badRequest("Driver has not arrived at this store yet", "DRIVER_NOT_ARRIVED");
+        throw badRequest(MESSAGES.store.driverNotArrived, "DRIVER_NOT_ARRIVED");
       }
 
       const now = new Date();
@@ -769,7 +770,7 @@ storeStopsRouter.post(
     const result = await db.transaction(async (tx) => {
       const stop = await lockOwnedStoreStop(tx, stopId, storeId);
       if (stop.status !== STOP_STATUSES.RETURNING) {
-        throw badRequest("Stop is not in returning state", "INVALID_STOP_STATE");
+        throw badRequest(MESSAGES.store.stopNotReturning, "INVALID_STOP_STATE");
       }
 
       const now = new Date();
@@ -893,7 +894,7 @@ storeStopsRouter.get(
 storeStopsRouter.get("/stats", async (req, res) => {
   const storeId = getStoreId(req);
   const [store] = await db.select().from(stores).where(eq(stores.id, storeId));
-  if (!store) throw notFound("Store not found");
+  if (!store) throw notFound(MESSAGES.common.storeNotFound);
 
   const [totals] = await db
     .select({

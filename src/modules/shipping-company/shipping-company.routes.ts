@@ -12,6 +12,7 @@ import {
   emitAndPushToUser,
   notifyDriverAssigned,
 } from "../../services/notification.service.ts";
+import { MESSAGES } from "../../locales/ar.ts";
 import { badRequest, notFound } from "../../utils/errors.ts";
 import {
   assignDriverBody,
@@ -80,12 +81,12 @@ shippingCompanyRoutes.patch(
 
     const [user] = await db.select().from(users).where(eq(users.id, req.user!.id));
     if (!user?.passwordHash) {
-      throw badRequest("This account has no password to change", "NO_PASSWORD");
+      throw badRequest(MESSAGES.common.noPasswordToChange, "NO_PASSWORD");
     }
 
     const matches = await bcrypt.compare(currentPassword, user.passwordHash);
     if (!matches) {
-      throw badRequest("Current password is incorrect", "INVALID_PASSWORD");
+      throw badRequest(MESSAGES.common.invalidCurrentPassword, "INVALID_PASSWORD");
     }
 
     const passwordHash = await bcrypt.hash(newPassword, 10);
@@ -95,7 +96,7 @@ shippingCompanyRoutes.patch(
       .where(eq(users.id, user.id));
 
     res.json({
-      message: "Password changed successfully.",
+      message: MESSAGES.common.passwordChanged,
       requiresRelogin: false,
       hasDefaultPassword: false,
     });
@@ -221,7 +222,7 @@ shippingCompanyRoutes.get("/orders/:id", validate({ params: companyIdParam }), a
     .where(eq(parentOrders.id, Number(req.params.id)));
 
   if (!row || row.driverCompanyId !== companyId) {
-    throw notFound("Order not found");
+    throw notFound(MESSAGES.common.orderNotFound);
   }
 
   const [stops, timeline] = await Promise.all([

@@ -32,6 +32,7 @@ import {
   type ItemUnavailabilityReason,
 } from "./pricing.service.ts";
 import { computeStoreOpenMap } from "./store-hours.service.ts";
+import { MESSAGES } from "../locales/ar.ts";
 import { badRequest, notFound } from "../utils/errors.ts";
 
 export async function getPlatformSettingsRow(executor: DbOrTx = db) {
@@ -150,7 +151,7 @@ export async function buildCartPreview(
   const settings = await getPlatformSettingsRow(executor);
   const [user] = await executor.select().from(users).where(eq(users.id, customerId));
   if (!user) {
-    throw notFound("الحساب غير موجود");
+    throw notFound(MESSAGES.common.accountNotFound);
   }
 
   const cart = await getOrCreateCustomerCart(executor, customerId);
@@ -250,8 +251,10 @@ export async function buildCartPreview(
       group.hasUnavailableItems = true;
     }
 
-    group.subtotalPiasters += totalPrice;
-    group.commissionPiasters += commission;
+    if (itemAvailable) {
+      group.subtotalPiasters += totalPrice;
+      group.commissionPiasters += commission;
+    }
     group.items.push({
       cartItemId: row.cartItem.id,
       productId: row.product.id,
@@ -302,7 +305,7 @@ export async function buildCartPreview(
         .from(addresses)
         .where(and(eq(addresses.id, addressId), eq(addresses.userId, customerId)));
       if (!found) {
-        throw badRequest("العنوان المحدد غير موجود", "ADDRESS_NOT_FOUND");
+        throw badRequest(MESSAGES.customer.selectedAddressNotFound, "ADDRESS_NOT_FOUND");
       }
       targetAddress = found;
     } else {

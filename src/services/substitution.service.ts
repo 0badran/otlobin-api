@@ -12,6 +12,7 @@ import {
   products,
   productVariants,
 } from "../db/schema/index.ts";
+import { MESSAGES } from "../locales/ar.ts";
 import { badRequest, conflict } from "../utils/errors.ts";
 import {
   computeCommissionPiasters,
@@ -108,7 +109,7 @@ async function resolveSubstitute(
 
   if (!row) {
     throw badRequest(
-      "The proposed substitute is not an available item of this store",
+      MESSAGES.orders.invalidSubstitute,
       "INVALID_SUBSTITUTE",
     );
   }
@@ -187,13 +188,13 @@ export async function applyStopItemUnavailability(
   const unavailableProductIds = new Set<number>();
   for (const input of params.unavailableItems) {
     if (seen.has(input.orderItemId)) {
-      throw badRequest("The same item is listed twice", "DUPLICATE_ITEM");
+      throw badRequest(MESSAGES.orders.duplicateItem, "DUPLICATE_ITEM");
     }
     seen.add(input.orderItemId);
 
     const item = items.find((row) => row.id === input.orderItemId);
     if (!item) {
-      throw badRequest("Item does not belong to this stop", "ITEM_NOT_FOUND");
+      throw badRequest(MESSAGES.orders.itemNotInStop, "ITEM_NOT_FOUND");
     }
     if (item.isRemovedByStore) {
       continue;
@@ -207,7 +208,7 @@ export async function applyStopItemUnavailability(
       .from(orderItemSubstitutions)
       .where(eq(orderItemSubstitutions.orderItemId, item.id));
     if (alreadyDecided) {
-      throw conflict("This item has already been decided", "ITEM_ALREADY_DECIDED");
+      throw conflict(MESSAGES.orders.itemAlreadyDecided, "ITEM_ALREADY_DECIDED");
     }
 
     const substitute = input.substituteVariantId

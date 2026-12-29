@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { Router } from "express";
 import { z } from "zod";
 import { USER_ROLES } from "../../config/constants.ts";
+import { MESSAGES } from "../../locales/ar.ts";
 import { db } from "../../db/index.ts";
 import { deviceTokens } from "../../db/schema/index.ts";
 import { requireAuth, requireRoles } from "../../middlewares/auth.middleware.ts";
@@ -41,7 +42,7 @@ authRouter.post(
   async (req, res) => {
     const { email } = req.body as z.infer<typeof sendOtpBody>;
     await sendCustomerOtp(email);
-    res.status(200).json({ message: "تم إرسال رمز التحقق بنجاح", expiresInSeconds: 300 });
+    res.status(200).json({ message: MESSAGES.auth.otpSent, expiresInSeconds: 300 });
   },
 );
 
@@ -113,7 +114,7 @@ authRouter.post("/refresh", validate({ body: refreshBody }), async (req, res) =>
 
 authRouter.post("/logout", requireAuth, async (req, res) => {
   await logoutCurrentSession(req.user!.id, req.user!.sid);
-  res.status(200).json({ message: "تم تسجيل الخروج من الجلسة الحالية" });
+  res.status(200).json({ message: MESSAGES.auth.loggedOut });
 });
 
 authRouter.post(
@@ -125,7 +126,7 @@ authRouter.post(
   async (req, res) => {
     const { password } = req.body as z.infer<typeof logoutAllBody>;
     await logoutOtherSessionsWithPassword(req.user!.id, req.user!.sid, password);
-    res.status(200).json({ message: "تم تسجيل الخروج من جميع الأجهزة الأخرى" });
+    res.status(200).json({ message: MESSAGES.auth.loggedOutAll });
   },
 );
 
@@ -154,7 +155,7 @@ authRouter.post(
           lastSeenAt: new Date(),
         },
       });
-    res.status(200).json({ message: "تم تسجيل رمز الجهاز بنجاح" });
+    res.status(200).json({ message: MESSAGES.auth.deviceTokenRegistered });
   },
 );
 
@@ -166,5 +167,5 @@ authRouter.delete("/device-tokens", requireAuth, async (req, res) => {
       .set({ isActive: false })
       .where(and(eq(deviceTokens.userId, req.user!.id), eq(deviceTokens.token, token)));
   }
-  res.status(200).json({ message: "تم إلغاء تفعيل رمز الجهاز" });
+  res.status(200).json({ message: MESSAGES.auth.deviceTokenDeactivated });
 });

@@ -7,6 +7,7 @@ import { disconnectUserSockets } from "../../realtime/socket.ts";
 import { sendEmailOtp } from "../../services/email.service.ts";
 import { deleteUploadedFile } from "../../services/image.service.ts";
 import { generateNumericOtp, hashOtp, verifyOtpHash } from "../../services/otp.service.ts";
+import { MESSAGES } from "../../locales/ar.ts";
 import { badRequest, conflict, notFound } from "../../utils/errors.ts";
 import { revokeActiveRefreshTokens } from "../auth/auth.service.ts";
 
@@ -39,7 +40,7 @@ export async function getCustomerProfile(customerId: number): Promise<CustomerPr
     .from(users)
     .where(and(eq(users.id, customerId), eq(users.role, USER_ROLES.CUSTOMER)));
   if (!customer) {
-    throw notFound("الحساب غير موجود");
+    throw notFound(MESSAGES.common.accountNotFound);
   }
 
   const [orders] = await db
@@ -75,7 +76,7 @@ export async function updateCustomerProfile(
     .from(users)
     .where(and(eq(users.id, customerId), eq(users.role, USER_ROLES.CUSTOMER)));
   if (!customer) {
-    throw notFound("الحساب غير موجود");
+    throw notFound(MESSAGES.common.accountNotFound);
   }
 
   const updates: Partial<typeof users.$inferInsert> = {
@@ -100,7 +101,7 @@ export async function updateCustomerProfile(
           .where(eq(users.phone, input.phone))
           .for("update");
         if (taken && taken.id !== customerId) {
-          throw conflict("رقم الهاتف هذا مستخدم في حساب آخر", "PHONE_TAKEN");
+          throw conflict(MESSAGES.common.phoneTakenByOther, "PHONE_TAKEN");
         }
       }
 
@@ -111,7 +112,7 @@ export async function updateCustomerProfile(
     });
   } catch (err) {
     if (isUniqueViolation(err)) {
-      throw conflict("رقم الهاتف هذا مستخدم في حساب آخر", "PHONE_TAKEN");
+      throw conflict(MESSAGES.common.phoneTakenByOther, "PHONE_TAKEN");
     }
     throw err;
   }
@@ -137,15 +138,15 @@ export async function requestEmailChange(customerId: number, newEmail: string): 
     .from(users)
     .where(and(eq(users.id, customerId), eq(users.role, USER_ROLES.CUSTOMER)));
   if (!customer) {
-    throw notFound("الحساب غير موجود");
+    throw notFound(MESSAGES.common.accountNotFound);
   }
   if (customer.email === newEmail) {
-    throw badRequest("هذا البريد الإلكتروني مسجل بالفعل على حسابك", "EMAIL_UNCHANGED");
+    throw badRequest(MESSAGES.customer.emailUnchanged, "EMAIL_UNCHANGED");
   }
 
   const [taken] = await db.select({ id: users.id }).from(users).where(eq(users.email, newEmail));
   if (taken) {
-    throw conflict("هذا البريد الإلكتروني مستخدم في حساب آخر", "EMAIL_TAKEN");
+    throw conflict(MESSAGES.customer.emailTakenByOther, "EMAIL_TAKEN");
   }
 
   const code = generateNumericOtp(6);
@@ -171,10 +172,10 @@ export async function confirmEmailChange(
     .from(users)
     .where(and(eq(users.id, customerId), eq(users.role, USER_ROLES.CUSTOMER)));
   if (!customer) {
-    throw notFound("الحساب غير موجود");
+    throw notFound(MESSAGES.common.accountNotFound);
   }
   if (customer.email === newEmail) {
-    throw badRequest("هذا البريد الإلكتروني مسجل بالفعل على حسابك", "EMAIL_UNCHANGED");
+    throw badRequest(MESSAGES.customer.emailUnchanged, "EMAIL_UNCHANGED");
   }
 
   const [otp] = await db
@@ -191,20 +192,20 @@ export async function confirmEmailChange(
     .limit(1);
 
   if (!otp) {
-    throw badRequest("لا يوجد رمز تحقق نشط لهذا البريد الإلكتروني", "OTP_NOT_FOUND");
+    throw badRequest(MESSAGES.common.noActiveOtp, "OTP_NOT_FOUND");
   }
   if (otp.expiresAt.getTime() <= Date.now()) {
-    throw badRequest("انتهت صلاحية رمز التحقق", "OTP_EXPIRED");
+    throw badRequest(MESSAGES.common.otpExpired, "OTP_EXPIRED");
   }
   if (otp.attempts >= 5) {
-    throw badRequest("تم تجاوز الحد الأقصى لمحاولات إدخال الرمز، يرجى طلب رمز جديد", "OTP_LOCKED");
+    throw badRequest(MESSAGES.common.otpLocked, "OTP_LOCKED");
   }
   if (!verifyOtpHash(code, newEmail, otp.codeHash)) {
     await db
       .update(otpCodes)
       .set({ attempts: otp.attempts + 1 })
       .where(eq(otpCodes.id, otp.id));
-    throw badRequest("رمز التحقق غير صحيح", "INVALID_OTP");
+    throw badRequest(MESSAGES.common.invalidOtp, "INVALID_OTP");
   }
 
   await db.transaction(async (tx) => {
@@ -214,7 +215,7 @@ export async function confirmEmailChange(
       .where(eq(users.email, newEmail))
       .for("update");
     if (taken && taken.id !== customerId) {
-      throw conflict("هذا البريد الإلكتروني مستخدم في حساب آخر", "EMAIL_TAKEN");
+      throw conflict(MESSAGES.customer.emailTakenByOther, "EMAIL_TAKEN");
     }
 
     await tx
@@ -241,16 +242,16 @@ export async function changeCustomerPassword(
     .from(users)
     .where(and(eq(users.id, customerId), eq(users.role, USER_ROLES.CUSTOMER)));
   if (!customer) {
-    throw notFound("الحساب غير موجود");
+    throw notFound(MESSAGES.common.accountNotFound);
   }
 
   if (customer.passwordHash) {
     if (!input.currentPassword) {
-      throw badRequest("يرجى إدخال كلمة المرور الحالية", "CURRENT_PASSWORD_REQUIRED");
+      throw badRequest(MESSAGES.customer.currentPasswordRequired, "CURRENT_PASSWORD_REQUIRED");
     }
     const matches = await bcrypt.compare(input.currentPassword, customer.passwordHash);
     if (!matches) {
-      throw badRequest("كلمة المرور الحالية غير صحيحة", "INVALID_PASSWORD");
+      throw badRequest(MESSAGES.common.invalidCurrentPassword, "INVALID_PASSWORD");
     }
   }
 
@@ -276,7 +277,7 @@ export async function closeCustomerAccount(
     .from(users)
     .where(and(eq(users.id, customerId), eq(users.role, USER_ROLES.CUSTOMER)));
   if (!customer) {
-    throw notFound("الحساب غير موجود");
+    throw notFound(MESSAGES.common.accountNotFound);
   }
   if (!customer.isActive) {
     // Already closed: the sessions are dead either way, so this answers the same instead of failing.
@@ -285,11 +286,11 @@ export async function closeCustomerAccount(
 
   if (customer.passwordHash) {
     if (!password) {
-      throw badRequest("يرجى إدخال كلمة المرور لتأكيد إغلاق الحساب", "PASSWORD_REQUIRED");
+      throw badRequest(MESSAGES.customer.passwordRequiredForClose, "PASSWORD_REQUIRED");
     }
     const matches = await bcrypt.compare(password, customer.passwordHash);
     if (!matches) {
-      throw badRequest("كلمة المرور غير صحيحة", "INVALID_PASSWORD");
+      throw badRequest(MESSAGES.common.invalidPassword, "INVALID_PASSWORD");
     }
   }
 

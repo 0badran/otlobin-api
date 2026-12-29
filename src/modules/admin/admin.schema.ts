@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MESSAGES } from "../../locales/ar.ts";
 import {
   DELIVERY_FAILURE_REASONS,
   ORDER_ISSUE_STATUSES,
@@ -55,14 +56,14 @@ export const settingsPatchBody = z.object({
   supportEmail: z
     .string()
     .trim()
-    .regex(/^[^@\s]+@[^@\s]+\.[^@\s]+$/, "Enter a valid email address")
+    .regex(/^[^@\s]+@[^@\s]+\.[^@\s]+$/, MESSAGES.validation.enterValidEmail)
     .max(160)
     .nullable()
     .optional(),
   termsUrl: z
     .string()
     .trim()
-    .regex(/^https?:\/\//, "The link must start with http:// or https://")
+    .regex(/^https?:\/\//, MESSAGES.validation.invalidUrlProtocol)
     .max(500)
     .nullable()
     .optional(),
@@ -210,7 +211,7 @@ const settlementRangeBase = z.object({
 
 export const settlementRangeQuery = settlementRangeBase.refine(
   (data) => data.from.getTime() < data.to.getTime(),
-  { message: "'from' must be strictly before 'to'", path: ["to"] },
+  { message: MESSAGES.validation.fromBeforeTo, path: ["to"] },
 );
 
 export const adminClaimListQuery = z.object({
@@ -272,7 +273,7 @@ export const adminOrdersQuerySchema = z
     offset: numericInput(z.coerce.number().int().min(0)).default(0),
   })
   .refine((data) => !data.from || !data.to || data.from.getTime() < data.to.getTime(), {
-    message: "'from' must be strictly before 'to'",
+    message: MESSAGES.validation.fromBeforeTo,
     path: ["to"],
   });
 
@@ -295,5 +296,5 @@ export const returnsQuerySchema = z
   })
   .refine(
     (data) => !data.from || !data.to || data.from.getTime() < data.to.getTime(),
-    { message: "'from' must be strictly before 'to'", path: ["to"] },
+    { message: MESSAGES.validation.fromBeforeTo, path: ["to"] },
   );

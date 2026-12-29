@@ -2,6 +2,7 @@ import { and, asc, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import { Router } from "express";
 import { z } from "zod";
 import { db } from "../../db/index.ts";
+import { MESSAGES } from "../../locales/ar.ts";
 import { orderItems, orderStops, parentOrders, stores } from "../../db/schema/index.ts";
 import { validate } from "../../middlewares/validate.middleware.ts";
 import { customerOrderView } from "../../services/customer-view.service.ts";
@@ -158,7 +159,7 @@ ordersCoreRouter.post(
 
 ordersCoreRouter.post("/:id/cancel", validate({ params: orderIdParam }), async (req, res) => {
   const reason =
-    typeof req.body?.reason === "string" ? req.body.reason.slice(0, 300) : "تم الإلغاء بناءً على طلب العميل";
+    typeof req.body?.reason === "string" ? req.body.reason.slice(0, 300) : MESSAGES.orders.defaultCustomerCancelReason;
   const cancelledOrder = await cancelCustomerOrder(req.user!.id, Number(req.params.id), reason);
   res.json({ order: customerOrderView(cancelledOrder) });
 });

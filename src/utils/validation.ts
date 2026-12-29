@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { CAIRO_TIMEZONE, UNIT_TYPES } from "../config/constants.ts";
+import { MESSAGES } from "../locales/ar.ts";
 import { normalizeDigits } from "./digits.ts";
 
 export { normalizeDigits };
@@ -84,7 +85,7 @@ export const birthDateSchema = z
         return false;
       }
       return age >= MIN_DRIVER_AGE_YEARS && age <= MAX_DRIVER_AGE_YEARS;
-    }, `Expected a real date of birth implying an age between ${MIN_DRIVER_AGE_YEARS} and ${MAX_DRIVER_AGE_YEARS}`),
+    }, MESSAGES.validation.invalidBirthDate(MIN_DRIVER_AGE_YEARS, MAX_DRIVER_AGE_YEARS)),
   );
 
 export const cairoDateSchema = z.string().transform((val, ctx) => {
@@ -93,7 +94,7 @@ export const cairoDateSchema = z.string().transform((val, ctx) => {
   } catch {
     ctx.addIssue({
       code: "custom",
-      message: "صيغة التاريخ أو الوقت غير صحيحة",
+      message: MESSAGES.validation.invalidDateTimeFormat,
     });
     return z.NEVER;
   }
@@ -103,7 +104,7 @@ export const egyptPhoneSchema = z
   .string()
   .trim()
   .transform(normalizeDigits)
-  .pipe(z.string().regex(/^01[0125]\d{8}$/, "رقم الهاتف المصري غير صحيح"));
+  .pipe(z.string().regex(/^01[0125]\d{8}$/, MESSAGES.validation.invalidEgyptPhone));
 
 export function otpCodeSchema(length: number, message: string) {
   return z
@@ -123,7 +124,7 @@ export const timeSlotSchema = z
   .string()
   .trim()
   .transform(normalizeDigits)
-  .pipe(z.string().regex(/^\d{2}:\d{2}$/, "صيغة الوقت غير صحيحة"));
+  .pipe(z.string().regex(/^\d{2}:\d{2}$/, MESSAGES.validation.invalidTimeFormat));
 
 export const normalizedDigitsString = (maxLength: number) =>
   z.string().trim().transform(normalizeDigits).pipe(z.string().max(maxLength));
@@ -132,8 +133,8 @@ export const emailSchema = z
   .string()
   .trim()
   .toLowerCase()
-  .pipe(z.email("البريد الإلكتروني غير صحيح"))
-  .refine((val) => val.length <= 160, "يجب ألا يتجاوز البريد الإلكتروني 160 حرفاً");
+  .pipe(z.email(MESSAGES.validation.invalidEmail))
+  .refine((val) => val.length <= 160, MESSAGES.validation.emailMaxLength);
 
 export const passwordSchema = z.string().min(6).max(100);
 

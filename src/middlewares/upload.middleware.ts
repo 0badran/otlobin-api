@@ -1,4 +1,5 @@
 import multer from "multer";
+import { MESSAGES } from "../locales/ar.ts";
 import { badRequest } from "../utils/errors.ts";
 
 const ALLOWED_IMAGE_MIME_TYPES = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp"]);
@@ -15,7 +16,7 @@ export const imageUpload = multer({
   },
   fileFilter: (_req, file, cb) => {
     if (!ALLOWED_IMAGE_MIME_TYPES.has(file.mimetype)) {
-      cb(badRequest("يُسمح فقط برفع صور بصيغة JPEG أو PNG أو WebP", "INVALID_FILE_TYPE"));
+      cb(badRequest(MESSAGES.media.invalidImageType, "INVALID_FILE_TYPE"));
       return;
     }
     cb(null, true);

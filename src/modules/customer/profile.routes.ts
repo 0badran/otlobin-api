@@ -9,6 +9,7 @@ import {
 import { imageUpload } from "../../middlewares/upload.middleware.ts";
 import { validate } from "../../middlewares/validate.middleware.ts";
 import { deleteUploadedFile, saveCompressedImage } from "../../services/image.service.ts";
+import { MESSAGES } from "../../locales/ar.ts";
 import { badRequest } from "../../utils/errors.ts";
 import {
   closeAccountBody,
@@ -45,7 +46,7 @@ customerProfileRouter.patch(
   async (req, res) => {
     const body = req.body as z.infer<typeof customerProfilePatchBody>;
     if (body.name === undefined && body.phone === undefined && !req.file) {
-      throw badRequest("لا توجد بيانات لتحديثها", "NOTHING_TO_UPDATE");
+      throw badRequest(MESSAGES.common.nothingToUpdate, "NOTHING_TO_UPDATE");
     }
 
     let avatarUrl: string | undefined;
@@ -80,7 +81,7 @@ customerProfileRouter.post(
   async (req, res) => {
     const { email } = req.body as z.infer<typeof emailChangeRequestBody>;
     await requestEmailChange(req.user!.id, email);
-    res.status(200).json({ message: "تم إرسال رمز التحقق إلى البريد الإلكتروني الجديد", expiresInSeconds: 300 });
+    res.status(200).json({ message: MESSAGES.customer.emailOtpSent, expiresInSeconds: 300 });
   },
 );
 
@@ -107,7 +108,7 @@ customerProfileRouter.patch(
     const body = req.body as z.infer<typeof customerPasswordBody>;
     await changeCustomerPassword(req.user!.id, body);
     res.status(200).json({
-      message: "تم تحديث كلمة المرور بنجاح",
+      message: MESSAGES.customer.passwordUpdated,
       requiresRelogin: false,
       hasPassword: true,
     });
@@ -126,7 +127,7 @@ customerProfileRouter.delete(
     const { password } = req.body as z.infer<typeof closeAccountBody>;
     await closeCustomerAccount(req.user!.id, password);
     res.status(200).json({
-      message: "تم إغلاق الحساب بنجاح. يتم الاحتفاظ بسجل الطلبات لأغراض التوثيق والمحاسبة.",
+      message: MESSAGES.customer.accountClosed,
     });
   },
 );

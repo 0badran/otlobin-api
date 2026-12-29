@@ -1,6 +1,7 @@
 import { and, desc, eq, isNull, lt, sql } from "drizzle-orm";
 import { db } from "../../db/index.ts";
 import { notifications } from "../../db/schema/index.ts";
+import { MESSAGES } from "../../locales/ar.ts";
 import { notFound } from "../../utils/errors.ts";
 
 type NotificationRow = typeof notifications.$inferSelect;
@@ -73,7 +74,7 @@ export async function markNotificationRead(userId: number, notificationId: numbe
 
   // Someone else's notification is not a forbidden action the caller can learn about: it is not there.
   if (!existing) {
-    throw notFound("الإشعار غير موجود");
+    throw notFound(MESSAGES.notifications.notFound);
   }
   if (existing.readAt !== null) {
     return notificationView(existing);

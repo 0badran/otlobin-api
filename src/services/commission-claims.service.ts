@@ -11,6 +11,7 @@ import {
 import { db, type DbOrTx } from "../db/index.ts";
 import { financialLedger, parentOrders, shippingCompanyCommissionClaims, users } from "../db/schema/index.ts";
 import { emitAndPushToAdmins, emitAndPushToUser } from "./notification.service.ts";
+import { MESSAGES } from "../locales/ar.ts";
 import { badRequest, conflict, notFound } from "../utils/errors.ts";
 
 const CLAIM_ENTRY_TYPES = [...COMMISSION_CLAIM_ENTRY_TYPES];
@@ -210,7 +211,7 @@ export async function submitCommissionClaim(
     const amountPiasters = sumRows(rows);
     if (rows.length === 0 || amountPiasters <= 0) {
       throw badRequest(
-        "There is no outstanding commission to claim",
+        MESSAGES.commissionClaims.noOutstandingCommission,
         "NO_OUTSTANDING_COMMISSION",
       );
     }
@@ -238,7 +239,7 @@ export async function submitCommissionClaim(
       .catch((error: unknown) => {
         if (isUniqueViolation(error)) {
           throw conflict(
-            "A claim is already waiting for review",
+            MESSAGES.commissionClaims.alreadyPending,
             "CLAIM_ALREADY_PENDING",
           );
         }
@@ -320,7 +321,7 @@ export async function getClaimDetail(claimId: number) {
     .leftJoin(users, eq(users.id, shippingCompanyCommissionClaims.shippingCompanyId))
     .where(eq(shippingCompanyCommissionClaims.id, claimId));
   if (!row) {
-    throw notFound("Claim not found");
+    throw notFound(MESSAGES.commissionClaims.notFound);
   }
 
   const settled = row.claim.status !== COMMISSION_CLAIM_STATUSES.PENDING;
@@ -380,10 +381,10 @@ export async function acceptCommissionClaim(claimId: number, adminUserId: number
       .where(eq(shippingCompanyCommissionClaims.id, claimId))
       .for("update");
     if (!claim) {
-      throw notFound("Claim not found");
+      throw notFound(MESSAGES.commissionClaims.notFound);
     }
     if (claim.status !== COMMISSION_CLAIM_STATUSES.PENDING) {
-      throw conflict("This claim has already been reviewed", "CLAIM_NOT_PENDING", {
+      throw conflict(MESSAGES.commissionClaims.alreadyReviewed, "CLAIM_NOT_PENDING", {
         status: claim.status,
       });
     }
@@ -396,7 +397,7 @@ export async function acceptCommissionClaim(claimId: number, adminUserId: number
     const actualAmount = sumRows(rows);
     if (rows.length !== claim.entryCount || actualAmount !== claim.claimedAmountPiasters) {
       throw conflict(
-        "The commission balance changed after this claim was submitted",
+        MESSAGES.commissionClaims.balanceChanged,
         "CLAIM_STALE",
         {
           claimedAmountPiasters: claim.claimedAmountPiasters,
@@ -473,10 +474,10 @@ export async function rejectCommissionClaim(claimId: number, adminUserId: number
       .where(eq(shippingCompanyCommissionClaims.id, claimId))
       .for("update");
     if (!claim) {
-      throw notFound("Claim not found");
+      throw notFound(MESSAGES.commissionClaims.notFound);
     }
     if (claim.status !== COMMISSION_CLAIM_STATUSES.PENDING) {
-      throw conflict("This claim has already been reviewed", "CLAIM_NOT_PENDING", {
+      throw conflict(MESSAGES.commissionClaims.alreadyReviewed, "CLAIM_NOT_PENDING", {
         status: claim.status,
       });
     }

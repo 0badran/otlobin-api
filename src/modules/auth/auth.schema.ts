@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { DEVICE_PLATFORMS } from "../../config/constants.ts";
+import { MESSAGES } from "../../locales/ar.ts";
 import { egyptPhoneSchema, emailSchema, otpCodeSchema, passwordSchema } from "../../utils/validation.ts";
 
 export const phoneSchema = egyptPhoneSchema;
@@ -10,7 +11,7 @@ export const sendOtpBody = z.object({
 
 export const verifyOtpBody = z.object({
   email: emailSchema,
-  code: otpCodeSchema(6, "يجب أن يتكون رمز التحقق من 6 أرقام"),
+  code: otpCodeSchema(6, MESSAGES.validation.otpVerifyLength(6)),
   deviceLabel: z.string().trim().max(120).optional(),
 });
 

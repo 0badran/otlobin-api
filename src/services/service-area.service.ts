@@ -1,8 +1,8 @@
 import fs from "node:fs";
+import { MESSAGES } from "../locales/ar.ts";
 import { badRequest } from "../utils/errors.ts";
 
-export const OUT_OF_COVERAGE_MESSAGE =
-  "المنطقة الحالية غير مدعومة حالياً في خدمة التوصيل";
+export const OUT_OF_COVERAGE_MESSAGE = MESSAGES.geo.outOfCoverage;
 
 export interface ServiceRegionInfo {
   code: string;

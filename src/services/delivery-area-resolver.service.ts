@@ -2,6 +2,7 @@ import fs from "node:fs";
 import { and, asc, eq, isNotNull } from "drizzle-orm";
 import type { DbOrTx } from "../db/index.ts";
 import { deliveryAreas, deliveryZones } from "../db/schema/index.ts";
+import { MESSAGES } from "../locales/ar.ts";
 import { badRequest } from "../utils/errors.ts";
 import { haversineDistanceMeters } from "./geo.service.ts";
 import {
@@ -242,7 +243,7 @@ export async function resolveDeliveryAreaByCoords(
   const candidates = await loadActiveDeliveryAreaCandidates(executor);
   const deliveryArea = pickDeliveryAreaForPoint(lat, lng, candidates);
   if (!deliveryArea) {
-    throw badRequest("لا توجد مناطق توصيل مفعّلة حالياً", "NO_ACTIVE_DELIVERY_AREA");
+    throw badRequest(MESSAGES.geo.noActiveDeliveryArea, "NO_ACTIVE_DELIVERY_AREA");
   }
   return { region, deliveryArea };
 }

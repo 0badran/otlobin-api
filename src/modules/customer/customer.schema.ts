@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MESSAGES } from "../../locales/ar.ts";
 import {
   egyptPhoneSchema,
   emailSchema,
@@ -43,7 +44,7 @@ export const listStoresQuery = z
     lng: lngSchema.optional(),
   })
   .refine((d) => (d.lat === undefined) === (d.lng === undefined), {
-    message: "يجب إرسال خط العرض وخط الطول معاً",
+    message: MESSAGES.validation.coordsPaired,
     path: ["lng"],
   });
 
@@ -55,7 +56,7 @@ export const homeQuery = z
     featuredLimit: numericInput(z.coerce.number().int().min(1).max(50)).default(10),
   })
   .refine((d) => (d.lat === undefined) === (d.lng === undefined), {
-    message: "يجب إرسال خط العرض وخط الطول معاً",
+    message: MESSAGES.validation.coordsPaired,
     path: ["lng"],
   });
 
@@ -65,7 +66,7 @@ export const optionalCoordsQuery = z
     lng: lngSchema.optional(),
   })
   .refine((d) => (d.lat === undefined) === (d.lng === undefined), {
-    message: "يجب إرسال خط العرض وخط الطول معاً",
+    message: MESSAGES.validation.coordsPaired,
     path: ["lng"],
   });
 
@@ -77,7 +78,7 @@ export const storeProductsQuery = z
     lng: lngSchema.optional(),
   })
   .refine((d) => (d.lat === undefined) === (d.lng === undefined), {
-    message: "يجب إرسال خط العرض وخط الطول معاً",
+    message: MESSAGES.validation.coordsPaired,
     path: ["lng"],
   });
 
@@ -97,7 +98,7 @@ export const emailChangeRequestBody = z.object({
 
 export const emailChangeVerifyBody = z.object({
   email: emailSchema,
-  code: otpCodeSchema(6, "يجب أن يتكون الرمز من 6 أرقام"),
+  code: otpCodeSchema(6, MESSAGES.validation.otpLength(6)),
 });
 
 export const customerPasswordBody = z.object({

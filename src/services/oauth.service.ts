@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
 import { env } from "../config/env.ts";
+import { MESSAGES } from "../locales/ar.ts";
 import { serviceUnavailable, unauthorized } from "../utils/errors.ts";
 
 const GOOGLE_JWKS = createRemoteJWKSet(new URL("https://www.googleapis.com/oauth2/v3/certs"));
@@ -41,7 +42,7 @@ export async function verifyGoogleIdToken(
 ): Promise<VerifiedGoogleProfile> {
   const clientIds = options?.clientIds ?? parseClientIds(env.GOOGLE_CLIENT_IDS);
   if (clientIds.length === 0) {
-    throw serviceUnavailable("تسجيل الدخول عبر جوجل غير متاح حالياً", "GOOGLE_AUTH_NOT_CONFIGURED");
+    throw serviceUnavailable(MESSAGES.auth.googleNotConfigured, "GOOGLE_AUTH_NOT_CONFIGURED");
   }
 
   let payload;
@@ -51,14 +52,14 @@ export async function verifyGoogleIdToken(
       audience: clientIds,
     }));
   } catch {
-    throw unauthorized("تعذر التحقق من حساب جوجل، يرجى المحاولة مجدداً", "INVALID_GOOGLE_TOKEN");
+    throw unauthorized(MESSAGES.auth.googleVerifyFailed, "INVALID_GOOGLE_TOKEN");
   }
 
   const sub = typeof payload.sub === "string" ? payload.sub.trim() : "";
   const email = typeof payload.email === "string" ? payload.email.trim().toLowerCase() : "";
   const emailVerified = payload.email_verified === true;
   if (!sub || !email || !emailVerified) {
-    throw unauthorized("تعذر التحقق من حساب جوجل، البريد الإلكتروني مفقود أو غير موثّق", "INVALID_GOOGLE_TOKEN");
+    throw unauthorized(MESSAGES.auth.googleEmailMissing, "INVALID_GOOGLE_TOKEN");
   }
 
   return {
@@ -77,7 +78,7 @@ export async function verifyAppleIdentityToken(
 ): Promise<VerifiedAppleProfile> {
   const clientIds = options?.clientIds ?? parseClientIds(env.APPLE_CLIENT_IDS);
   if (clientIds.length === 0) {
-    throw serviceUnavailable("تسجيل الدخول عبر أبل غير متاح حالياً", "APPLE_AUTH_NOT_CONFIGURED");
+    throw serviceUnavailable(MESSAGES.auth.appleNotConfigured, "APPLE_AUTH_NOT_CONFIGURED");
   }
 
   let payload;
@@ -87,18 +88,18 @@ export async function verifyAppleIdentityToken(
       audience: clientIds,
     }));
   } catch {
-    throw unauthorized("تعذر التحقق من حساب أبل، يرجى المحاولة مجدداً", "INVALID_APPLE_TOKEN");
+    throw unauthorized(MESSAGES.auth.appleVerifyFailed, "INVALID_APPLE_TOKEN");
   }
 
   const sub = typeof payload.sub === "string" ? payload.sub.trim() : "";
   if (!sub) {
-    throw unauthorized("تعذر التحقق من حساب أبل، يرجى المحاولة مجدداً", "INVALID_APPLE_TOKEN");
+    throw unauthorized(MESSAGES.auth.appleVerifyFailed, "INVALID_APPLE_TOKEN");
   }
 
   if (nonce !== undefined) {
     const tokenNonce = typeof payload.nonce === "string" ? payload.nonce : "";
     if (!tokenNonce || tokenNonce !== sha256Hex(nonce)) {
-      throw unauthorized("تعذر التحقق من حساب أبل، يرجى المحاولة مجدداً", "INVALID_APPLE_TOKEN");
+      throw unauthorized(MESSAGES.auth.appleVerifyFailed, "INVALID_APPLE_TOKEN");
     }
   }
 

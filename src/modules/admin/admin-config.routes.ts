@@ -17,6 +17,7 @@ import { getPlatformSettingsRow } from "../../services/cart-pricing.service.ts";
 import { hasAreaBoundaryCode } from "../../services/delivery-area-resolver.service.ts";
 import { deleteUploadedFile, saveCompressedImage } from "../../services/image.service.ts";
 import { assertPointInServiceArea } from "../../services/service-area.service.ts";
+import { MESSAGES } from "../../locales/ar.ts";
 import { badRequest, notFound } from "../../utils/errors.ts";
 import { numericInput } from "../../utils/validation.ts";
 import {
@@ -100,7 +101,7 @@ adminConfigRouter.patch(
       .set(req.body as Partial<z.infer<typeof categoryBody>>)
       .where(eq(storeCategories.id, Number(req.params.id)))
       .returning();
-    if (!updated) throw notFound("Category not found");
+    if (!updated) throw notFound(MESSAGES.admin.categoryNotFound);
     res.json({ category: updated });
   },
 );
@@ -134,7 +135,7 @@ adminConfigRouter.patch(
       .set({ ...(req.body as Partial<z.infer<typeof zoneBody>>), updatedAt: new Date() })
       .where(eq(deliveryZones.id, Number(req.params.id)))
       .returning();
-    if (!zone) throw notFound("Delivery zone not found");
+    if (!zone) throw notFound(MESSAGES.admin.zoneNotFound);
     res.json({ zone });
   },
 );
@@ -149,11 +150,11 @@ adminConfigRouter.post(
       .select({ id: deliveryZones.id })
       .from(deliveryZones)
       .where(eq(deliveryZones.id, body.deliveryZoneId));
-    if (!zone) throw badRequest("نطاق التوصيل غير موجود", "INVALID_ZONE");
+    if (!zone) throw badRequest(MESSAGES.admin.zoneNotFound, "INVALID_ZONE");
 
     assertPointInServiceArea(body.lat, body.lng);
     if (body.boundaryCode && !hasAreaBoundaryCode(body.boundaryCode)) {
-      throw badRequest("رمز المضلع الجغرافي غير معروف", "INVALID_BOUNDARY_CODE");
+      throw badRequest(MESSAGES.admin.invalidBoundaryCode, "INVALID_BOUNDARY_CODE");
     }
 
     const [area] = await db
@@ -176,27 +177,27 @@ adminConfigRouter.patch(
       .select()
       .from(deliveryAreas)
       .where(eq(deliveryAreas.id, areaId));
-    if (!existing) throw notFound("Delivery area not found");
+    if (!existing) throw notFound(MESSAGES.admin.areaNotFound);
 
     if (body.deliveryZoneId !== undefined) {
       const [zone] = await db
         .select({ id: deliveryZones.id })
         .from(deliveryZones)
         .where(eq(deliveryZones.id, body.deliveryZoneId));
-      if (!zone) throw badRequest("نطاق التوصيل غير موجود", "INVALID_ZONE");
+      if (!zone) throw badRequest(MESSAGES.admin.zoneNotFound, "INVALID_ZONE");
     }
 
     if (body.lat !== undefined || body.lng !== undefined) {
       const nextLat = body.lat ?? existing.lat;
       const nextLng = body.lng ?? existing.lng;
       if (nextLat === null || nextLng === null) {
-        throw badRequest("يجب إرسال خط العرض وخط الطول معاً", "COORDINATES_REQUIRED");
+        throw badRequest(MESSAGES.validation.coordsPaired, "COORDINATES_REQUIRED");
       }
       assertPointInServiceArea(nextLat, nextLng);
     }
 
     if (body.boundaryCode && !hasAreaBoundaryCode(body.boundaryCode)) {
-      throw badRequest("رمز المضلع الجغرافي غير معروف", "INVALID_BOUNDARY_CODE");
+      throw badRequest(MESSAGES.admin.invalidBoundaryCode, "INVALID_BOUNDARY_CODE");
     }
 
     if (Object.keys(body).length === 0) {
@@ -227,12 +228,12 @@ adminConfigRouter.post(
   imageUpload.single("image"),
   async (req, res) => {
     if (!req.file) {
-      throw badRequest("No banner image uploaded", "MISSING_FILE");
+      throw badRequest(MESSAGES.media.noBannerUploaded, "MISSING_FILE");
     }
 
     const parsed = bannerCreateFieldsSchema.safeParse(req.body ?? {});
     if (!parsed.success) {
-      throw badRequest("Invalid request body", "VALIDATION_ERROR", parsed.error.flatten());
+      throw badRequest(MESSAGES.common.validationError, "VALIDATION_ERROR", parsed.error.flatten());
     }
 
     const imageUrl = await saveCompressedImage(req.file.buffer, "banners");
@@ -266,7 +267,7 @@ adminConfigRouter.patch(
       .set({ ...body, updatedAt: new Date() })
       .where(eq(banners.id, Number(req.params.id)))
       .returning();
-    if (!updated) throw notFound("Banner not found");
+    if (!updated) throw notFound(MESSAGES.admin.bannerNotFound);
     res.json({ banner: updated });
   },
 );
@@ -278,7 +279,7 @@ adminConfigRouter.post(
   imageUpload.single("image"),
   async (req, res) => {
     if (!req.file) {
-      throw badRequest("No banner image uploaded", "MISSING_FILE");
+      throw badRequest(MESSAGES.media.noBannerUploaded, "MISSING_FILE");
     }
 
     const bannerId = Number(req.params.id);
@@ -286,7 +287,7 @@ adminConfigRouter.post(
       .select({ id: banners.id, imageUrl: banners.imageUrl })
       .from(banners)
       .where(eq(banners.id, bannerId));
-    if (!existing) throw notFound("Banner not found");
+    if (!existing) throw notFound(MESSAGES.admin.bannerNotFound);
 
     const imageUrl = await saveCompressedImage(req.file.buffer, "banners");
     let updated;
@@ -318,9 +319,9 @@ adminConfigRouter.delete(
       .delete(banners)
       .where(eq(banners.id, Number(req.params.id)))
       .returning();
-    if (!deleted) throw notFound("Banner not found");
+    if (!deleted) throw notFound(MESSAGES.admin.bannerNotFound);
 
     await deleteUploadedFile(deleted.imageUrl);
-    res.json({ message: "Banner deleted" });
+    res.json({ message: MESSAGES.admin.bannerDeleted });
   },
 );

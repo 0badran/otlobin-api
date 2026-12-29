@@ -20,6 +20,7 @@ import { saveCompressedImage } from "../../services/image.service.ts";
 import { isStopDropped } from "../../services/order-lifecycle.service.ts";
 import { buildEtaRangeMinutes, getRoadRoute } from "../../services/routing.service.ts";
 import { getSocketIO } from "../../realtime/socket.ts";
+import { MESSAGES } from "../../locales/ar.ts";
 import { badRequest, notFound } from "../../utils/errors.ts";
 import { ageFromBirthDate } from "../../utils/validation.ts";
 import {
@@ -131,7 +132,7 @@ driverRouter.get("/profile", async (req, res) => {
     .where(eq(users.id, req.user!.id));
 
   if (!row) {
-    throw notFound("Driver profile not found");
+    throw notFound(MESSAGES.driver.profileNotFound);
   }
 
   res.json({
@@ -168,7 +169,7 @@ driverRouter.patch("/profile", validate({ body: driverProfileBody }), async (req
 
 driverRouter.post("/profile/photo", imageUpload.single("photo"), async (req, res) => {
   if (!req.file) {
-    throw badRequest("No photo uploaded", "MISSING_FILE");
+    throw badRequest(MESSAGES.media.noPhotoUploaded, "MISSING_FILE");
   }
   const photoUrl = await saveCompressedImage(req.file.buffer, "drivers");
   await db
@@ -187,12 +188,12 @@ driverRouter.patch(
 
     const [user] = await db.select().from(users).where(eq(users.id, req.user!.id));
     if (!user?.passwordHash) {
-      throw badRequest("This account has no password to change", "NO_PASSWORD");
+      throw badRequest(MESSAGES.common.noPasswordToChange, "NO_PASSWORD");
     }
 
     const matches = await bcrypt.compare(currentPassword, user.passwordHash);
     if (!matches) {
-      throw badRequest("Current password is incorrect", "INVALID_PASSWORD");
+      throw badRequest(MESSAGES.common.invalidCurrentPassword, "INVALID_PASSWORD");
     }
 
     const passwordHash = await bcrypt.hash(newPassword, 10);
@@ -202,7 +203,7 @@ driverRouter.patch(
       .where(eq(users.id, user.id));
 
     res.json({
-      message: "Password changed successfully.",
+      message: MESSAGES.common.passwordChanged,
       requiresRelogin: false,
       hasDefaultPassword: false,
     });

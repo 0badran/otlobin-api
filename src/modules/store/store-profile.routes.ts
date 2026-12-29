@@ -20,6 +20,7 @@ import { validate } from "../../middlewares/validate.middleware.ts";
 import { notifyAdminsStoreJoinRequest } from "../../services/notification.service.ts";
 import { reverseGeocode } from "../../services/geocoding.service.ts";
 import { isStoreCurrentlyOpen } from "../../services/store-hours.service.ts";
+import { MESSAGES } from "../../locales/ar.ts";
 import { badRequest, conflict, notFound } from "../../utils/errors.ts";
 import {
   getStoreId,
@@ -47,7 +48,7 @@ storePublicRouter.post(
       .from(storeCategories)
       .where(eq(storeCategories.id, body.categoryId));
     if (!category || !category.isActive) {
-      throw badRequest("التصنيف المحدد غير موجود أو غير نشط", "INVALID_CATEGORY");
+      throw badRequest(MESSAGES.store.invalidCategory, "INVALID_CATEGORY");
     }
 
     const [existingUser] = await db
@@ -55,7 +56,7 @@ storePublicRouter.post(
       .from(users)
       .where(eq(users.phone, body.ownerPhone));
     if (existingUser) {
-      throw conflict("رقم هاتف المالك مسجل بالفعل", "PHONE_TAKEN");
+      throw conflict(MESSAGES.common.ownerPhoneTaken, "PHONE_TAKEN");
     }
 
     const [pendingRequest] = await db
@@ -68,7 +69,7 @@ storePublicRouter.post(
         ),
       );
     if (pendingRequest) {
-      throw conflict("يوجد طلب انضمام قيد المراجعة بالفعل لهذا الرقم", "JOIN_REQUEST_PENDING");
+      throw conflict(MESSAGES.store.joinRequestPending, "JOIN_REQUEST_PENDING");
     }
 
     const ownerPasswordHash =
@@ -132,7 +133,7 @@ function stripStoreCommission<T extends { commissionBpsOverride: number | null }
 storeProfileRouter.get("/me", async (req, res) => {
   const storeId = getStoreId(req);
   const [store] = await db.select().from(stores).where(eq(stores.id, storeId));
-  if (!store) throw notFound("Store not found");
+  if (!store) throw notFound(MESSAGES.common.storeNotFound);
 
   const [hours, ownerRows] = await Promise.all([
     db
@@ -170,12 +171,12 @@ storeProfileRouter.patch(
 
     const [user] = await db.select().from(users).where(eq(users.id, req.user!.id));
     if (!user?.passwordHash) {
-      throw badRequest("This account has no password to change", "NO_PASSWORD");
+      throw badRequest(MESSAGES.common.noPasswordToChange, "NO_PASSWORD");
     }
 
     const matches = await bcrypt.compare(currentPassword, user.passwordHash);
     if (!matches) {
-      throw badRequest("Current password is incorrect", "INVALID_PASSWORD");
+      throw badRequest(MESSAGES.common.invalidCurrentPassword, "INVALID_PASSWORD");
     }
 
     const passwordHash = await bcrypt.hash(newPassword, 10);
@@ -185,7 +186,7 @@ storeProfileRouter.patch(
       .where(eq(users.id, user.id));
 
     res.json({
-      message: "Password changed successfully.",
+      message: MESSAGES.common.passwordChanged,
       requiresRelogin: false,
       hasDefaultPassword: false,
     });
@@ -261,7 +262,7 @@ storeProfileRouter.patch(
       .set(body)
       .where(and(eq(storeSubCategories.id, subCategoryId), eq(storeSubCategories.storeId, storeId)))
       .returning();
-    if (!updated) throw notFound("Sub-category not found");
+    if (!updated) throw notFound(MESSAGES.store.subCategoryNotFound);
 
     res.json({ subCategory: updated });
   },
@@ -278,7 +279,7 @@ storeProfileRouter.delete(
       .delete(storeSubCategories)
       .where(and(eq(storeSubCategories.id, subCategoryId), eq(storeSubCategories.storeId, storeId)))
       .returning({ id: storeSubCategories.id });
-    if (!deleted) throw notFound("Sub-category not found");
+    if (!deleted) throw notFound(MESSAGES.store.subCategoryNotFound);
 
     res.json({ deleted: true, subCategoryId: deleted.id });
   },

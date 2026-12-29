@@ -28,6 +28,7 @@ import {
   computeStoreOpenMap,
   getStoreHoursSummary,
 } from "../../services/store-hours.service.ts";
+import { MESSAGES } from "../../locales/ar.ts";
 import { notFound } from "../../utils/errors.ts";
 import {
   customerIdParam,
@@ -298,6 +299,34 @@ export function sortFeaturedProductsOpenFirst<T extends { isOpen: boolean }>(
   return [...items].sort((a, b) => Number(b.isOpen) - Number(a.isOpen));
 }
 
+export function toCustomerVariantView(
+  productAvailable: boolean,
+  variant: {
+    id: number;
+    label: string;
+    unitType: string;
+    pricePiasters: number;
+    discountType: string;
+    discountValue: number;
+    discountEndsAt: Date | null;
+    isAvailable: boolean;
+  },
+  now: Date = new Date(),
+) {
+  const isAvailable = productAvailable && variant.isAvailable;
+  return {
+    id: variant.id,
+    label: variant.label,
+    unitType: variant.unitType,
+    pricePiasters: isAvailable ? variant.pricePiasters : null,
+    finalPricePiasters: isAvailable ? getVariantNetPrice(variant, now) : null,
+    discountType: isAvailable ? variant.discountType : null,
+    discountValue: isAvailable ? variant.discountValue : null,
+    discountEndsAt: isAvailable ? variant.discountEndsAt : null,
+    isAvailable,
+  };
+}
+
 async function listFeaturedProducts(limit?: number) {
   const now = new Date();
   const rows = await db
@@ -456,7 +485,7 @@ catalogRouter.get(
       .select()
       .from(stores)
       .where(and(eq(stores.id, storeId), eq(stores.isApproved, true)));
-    if (!store) throw notFound("المتجر غير موجود");
+    if (!store) throw notFound(MESSAGES.common.storeNotFound);
 
     const now = new Date();
     const [hoursMap, offersMap] = await Promise.all([
@@ -539,17 +568,7 @@ catalogRouter.get(
         images: imageRows.filter((img) => img.productId === p.id).map((img) => img.imageUrl),
         variants: variantRows
           .filter((v) => v.productId === p.id)
-          .map((v) => ({
-            id: v.id,
-            label: v.label,
-            unitType: v.unitType,
-            pricePiasters: v.pricePiasters,
-            finalPricePiasters: getVariantNetPrice(v, now),
-            discountType: v.discountType,
-            discountValue: v.discountValue,
-            discountEndsAt: v.discountEndsAt,
-            isAvailable: p.isAvailable && v.isAvailable,
-          })),
+          .map((v) => toCustomerVariantView(p.isAvailable, v, now)),
       })),
     });
   },
@@ -645,7 +664,7 @@ catalogRouter.get("/products/:id", validate({ params: customerIdParam }), async 
     .where(
       and(eq(products.id, productId), eq(products.isArchived, false), eq(stores.isApproved, true)),
     );
-  if (!row) throw notFound("المنتج غير موجود");
+  if (!row) throw notFound(MESSAGES.common.productNotFound);
 
   const [settings, openMap, variants, images] = await Promise.all([
     getPlatformSettingsRow(),
@@ -675,17 +694,7 @@ catalogRouter.get("/products/:id", validate({ params: customerIdParam }), async 
       isAvailable: product.isAvailable,
       maxQtyPerOrder: product.maxQtyPerOrder,
       images: images.map((img) => img.imageUrl),
-      variants: variants.map((v) => ({
-        id: v.id,
-        label: v.label,
-        unitType: v.unitType,
-        pricePiasters: v.pricePiasters,
-        finalPricePiasters: getVariantNetPrice(v, now),
-        discountType: v.discountType,
-        discountValue: v.discountValue,
-        discountEndsAt: v.discountEndsAt,
-        isAvailable: product.isAvailable && v.isAvailable,
-      })),
+      variants: variants.map((v) => toCustomerVariantView(product.isAvailable, v, now)),
     },
     store: {
       id: row.store.id,
@@ -722,7 +731,7 @@ catalogRouter.get(
           eq(storeCategories.isActive, true),
         ),
       );
-    if (!row) throw notFound("المتجر غير موجود");
+    if (!row) throw notFound(MESSAGES.common.storeNotFound);
 
     const [settings, hours, offersMap, roadRoute] = await Promise.all([
       getPlatformSettingsRow(),

@@ -1,5 +1,6 @@
 import { asc, eq, inArray } from "drizzle-orm";
 import { db } from "../../db/index.ts";
+import { MESSAGES } from "../../locales/ar.ts";
 import {
   cartItems,
   orderItems,
@@ -91,7 +92,7 @@ export async function reorderCustomerOrder(customerId: number, orderId: number) 
           storeId: line.storeId,
           storeName: null,
           reason: REORDER_SKIP_REASONS.ITEM_REMOVED,
-          message: "هذا المنتج لم يعد متوفراً في كتالوج المتجر",
+          message: MESSAGES.orders.reorderItemRemoved,
         });
         continue;
       }
@@ -148,7 +149,7 @@ export async function reorderCustomerOrder(customerId: number, orderId: number) 
           storeId: line?.storeId ?? 0,
           storeName: null,
           reason: REORDER_SKIP_REASONS.ITEM_REMOVED,
-          message: "هذا المنتج لم يعد متوفراً في كتالوج المتجر",
+          message: MESSAGES.orders.reorderItemRemoved,
         });
         continue;
       }
@@ -165,25 +166,25 @@ export async function reorderCustomerOrder(customerId: number, orderId: number) 
         });
 
       if (!row.store.isApproved) {
-        skip(REORDER_SKIP_REASONS.STORE_UNAVAILABLE, "هذا المتجر لا يستقبل طلبات حالياً");
+        skip(REORDER_SKIP_REASONS.STORE_UNAVAILABLE, MESSAGES.orders.reorderStoreUnavailable);
         continue;
       }
       if (!openMap.get(row.store.id)) {
-        skip(REORDER_SKIP_REASONS.STORE_CLOSED, "هذا المتجر مغلق حالياً");
+        skip(REORDER_SKIP_REASONS.STORE_CLOSED, MESSAGES.orders.reorderStoreClosed);
         continue;
       }
       if (!cartStoreIds.has(row.store.id) && cartStoreIds.size > 0) {
         if (!row.category.allowMultiStop || !cartAllowsMultiStop) {
           skip(
             REORDER_SKIP_REASONS.MULTI_STOP_NOT_ALLOWED,
-            "لا يمكن دمج هذا التصنيف مع المتاجر الموجودة في السلة حالياً",
+            MESSAGES.orders.reorderMultiStopNotAllowed,
           );
           continue;
         }
         if (cartStoreIds.size >= settings.maxStoresPerOrder) {
           skip(
             REORDER_SKIP_REASONS.MAX_STORES_EXCEEDED,
-            `لا يمكن الطلب من أكثر من ${settings.maxStoresPerOrder} متاجر في طلب واحد`,
+            MESSAGES.cart.maxStoresExceeded(settings.maxStoresPerOrder),
           );
           continue;
         }
@@ -200,7 +201,7 @@ export async function reorderCustomerOrder(customerId: number, orderId: number) 
       if (row.product.maxQtyPerOrder !== null && newQuantity > row.product.maxQtyPerOrder) {
         skip(
           REORDER_SKIP_REASONS.MAX_QTY_EXCEEDED,
-          `الحد الأقصى للكمية المسموح بها من هذا المنتج هو ${row.product.maxQtyPerOrder}`,
+          MESSAGES.cart.maxQtyForItem(row.product.maxQtyPerOrder),
         );
         continue;
       }

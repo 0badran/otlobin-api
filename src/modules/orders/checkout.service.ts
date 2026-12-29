@@ -42,6 +42,7 @@ import {
   NON_CANCELLABLE_PARENT_STATUSES,
   revokePendingStopPickupOtps,
 } from "../../services/order-lifecycle.service.ts";
+import { MESSAGES } from "../../locales/ar.ts";
 import { badRequest, conflict, forbidden } from "../../utils/errors.ts";
 import { formatStopCode, generateOrderNumber } from "../../utils/order-code.ts";
 import { isTerminalTrackingStatus } from "./order-tracking.service.ts";
@@ -105,7 +106,7 @@ async function replayIdempotentCheckout(
 
   if (!sameRequest || (cartLines.length > 0 && !sameCart)) {
     throw conflict(
-      "تم استخدام مفتاح منع التكرار هذا لطلب مختلف بالفعل",
+      MESSAGES.orders.idempotencyKeyReused,
       "IDEMPOTENCY_KEY_REUSED",
     );
   }
@@ -162,10 +163,10 @@ export async function checkoutCustomerOrder(
         .where(eq(users.id, customerId))
         .for("update");
       if (!lockedCustomer || lockedCustomer.isBanned) {
-        throw forbidden("تم إيقاف هذا الحساب أو لم يعد متاحاً", "ACCOUNT_BANNED");
+        throw forbidden(MESSAGES.orders.accountUnavailableForCheckout, "ACCOUNT_BANNED");
       }
       if (lockedCustomer.isCodBlocked) {
-        throw forbidden("الدفع عند الاستلام غير متاح لهذا الحساب", "COD_BLOCKED");
+        throw forbidden(MESSAGES.orders.codBlocked, "COD_BLOCKED");
       }
 
       const [address] = await tx
@@ -174,11 +175,11 @@ export async function checkoutCustomerOrder(
         .where(and(eq(addresses.id, addressId), eq(addresses.userId, customerId)));
 
       if (!address) {
-        throw badRequest("عنوان التوصيل غير صالح أو خارج نطاق التغطية", "INVALID_ADDRESS");
+        throw badRequest(MESSAGES.orders.invalidAddress, "INVALID_ADDRESS");
       }
       if (!address.phone) {
         throw badRequest(
-          "يرجى إضافة رقم هاتف على عنوان التوصيل",
+          MESSAGES.orders.addressPhoneRequired,
           "ADDRESS_PHONE_REQUIRED",
         );
       }
@@ -192,24 +193,24 @@ export async function checkoutCustomerOrder(
       }
 
       const preview = await buildCartPreview(tx, customerId, addressId, deliveryArea);
-      if (preview.stores.length === 0) throw badRequest("السلة فارغة", "EMPTY_CART");
+      if (preview.stores.length === 0) throw badRequest(MESSAGES.orders.emptyCart, "EMPTY_CART");
 
       const settings = await getPlatformSettingsRow(tx);
       if (preview.stores.length > settings.maxStoresPerOrder) {
         throw badRequest(
-          `لا يمكن الطلب من أكثر من ${settings.maxStoresPerOrder} متاجر في طلب واحد`,
+          MESSAGES.cart.maxStoresExceeded(settings.maxStoresPerOrder),
           "MAX_STORES_EXCEEDED",
         );
       }
 
       for (const storeGroup of preview.stores) {
         if (!storeGroup.isCurrentlyOpen) {
-          throw badRequest(`المتجر "${storeGroup.storeName}" مغلق حالياً`, "STORE_CLOSED");
+          throw badRequest(MESSAGES.orders.storeClosedNamed(storeGroup.storeName), "STORE_CLOSED");
         }
         const unavailableItem = storeGroup.items.find((i) => !i.isAvailable);
         if (unavailableItem) {
           throw badRequest(
-            `المنتج "${unavailableItem.productName}" لم يعد متوفراً`,
+            MESSAGES.orders.productNoLongerAvailable(unavailableItem.productName),
             "PRODUCT_UNAVAILABLE",
           );
         }
@@ -217,13 +218,13 @@ export async function checkoutCustomerOrder(
 
       if (!preview.minOrderCheck.satisfied) {
         throw badRequest(
-          `الحد الأدنى لقيمة الطلب هو ${Math.round((preview.minOrderCheck.minAmountPiasters ?? 0) / 100)} جنيه`,
+          MESSAGES.orders.minOrderNotMet(Math.round((preview.minOrderCheck.minAmountPiasters ?? 0) / 100)),
           "MIN_ORDER_NOT_MET",
         );
       }
       if (!preview.maxOrderCheck.satisfied) {
         throw badRequest(
-          `الحد الأقصى لقيمة الطلب هو ${Math.round((preview.maxOrderCheck.maxAmountPiasters ?? 0) / 100)} جنيه`,
+          MESSAGES.orders.maxOrderExceeded(Math.round((preview.maxOrderCheck.maxAmountPiasters ?? 0) / 100)),
           "MAX_ORDER_EXCEEDED",
         );
       }
@@ -470,7 +471,7 @@ export async function confirmCustomerReceipt(customerId: number, orderId: number
 
     if (order.status !== PARENT_ORDER_STATUSES.DELIVERED) {
       throw badRequest(
-        "يمكن تأكيد الاستلام للطلبات التي تم توصيلها فقط",
+        MESSAGES.orders.confirmReceiptDeliveredOnly,
         "ORDER_NOT_DELIVERED",
       );
     }
@@ -494,14 +495,14 @@ export async function cancelCustomerOrder(customerId: number, orderId: number, r
     const order = await getCustomerOrderOrThrow(tx, customerId, orderId, { forUpdate: true });
 
     if (NON_CANCELLABLE_PARENT_STATUSES.has(order.status)) {
-      throw badRequest("لا يمكن إلغاء الطلب في حالته الحالية", "CANNOT_CANCEL");
+      throw badRequest(MESSAGES.orders.cannotCancelCurrentState, "CANNOT_CANCEL");
     }
 
     const stops = await tx.select().from(orderStops).where(eq(orderStops.parentOrderId, orderId));
 
     if (!isOrderSelfCancellable(order, stops)) {
       throw forbidden(
-        "لا يمكن إلغاء الطلب بعد تأكيد المتجر وبداية التجهيز",
+        MESSAGES.orders.selfCancelLocked,
         "SELF_CANCEL_LOCKED",
       );
     }

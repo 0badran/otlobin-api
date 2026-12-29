@@ -23,6 +23,7 @@ import {
   notifyStoreMasterProductApproved,
   notifyStoreMasterProductRejected,
 } from "../../services/notification.service.ts";
+import { MESSAGES } from "../../locales/ar.ts";
 import { badRequest, conflict, notFound } from "../../utils/errors.ts";
 import {
   adminIdParam,
@@ -139,7 +140,7 @@ adminCatalogRouter.post(
       })
       .where(eq(masterProducts.id, masterProductId))
       .returning();
-    if (!updated) throw notFound("Master product not found");
+    if (!updated) throw notFound(MESSAGES.common.masterProductNotFound);
 
     // Whatever the admin changed while reviewing travels with the approval, so the store that
     // submitted the draft learns what it is now selling under.
@@ -195,7 +196,7 @@ adminCatalogRouter.patch(
       .select()
       .from(masterProducts)
       .where(eq(masterProducts.id, masterProductId));
-    if (!existing) throw notFound("Master product not found");
+    if (!existing) throw notFound(MESSAGES.common.masterProductNotFound);
 
     const changes: MasterProductChange[] = [];
     const patch: Partial<typeof masterProducts.$inferInsert> = {};
@@ -268,7 +269,7 @@ adminCatalogRouter.post(
       })
       .where(eq(masterProducts.id, Number(req.params.id)))
       .returning();
-    if (!updated) throw notFound("Master product not found");
+    if (!updated) throw notFound(MESSAGES.common.masterProductNotFound);
 
     // The store submitted this entry and is waiting on it. A rejection it never hears about is a
     // product it will scan again next week.
@@ -302,7 +303,7 @@ adminCatalogRouter.delete(
       .select()
       .from(masterProducts)
       .where(eq(masterProducts.id, masterProductId));
-    if (!existing) throw notFound("Master product not found");
+    if (!existing) throw notFound(MESSAGES.common.masterProductNotFound);
 
     // A store that archived its product is not selling it, so it does not hold the entry hostage.
     const linked = await db
@@ -312,7 +313,7 @@ adminCatalogRouter.delete(
     const selling = linked.filter((row) => !row.isArchived);
     if (selling.length > 0) {
       throw conflict(
-        "Store products still sell this catalogue entry",
+        MESSAGES.admin.masterProductInUse,
         "MASTER_PRODUCT_IN_USE",
         { linkedProducts: selling.length, archivedLinkedProducts: linked.length - selling.length },
       );
@@ -335,7 +336,7 @@ adminCatalogRouter.post(
     const sourceId = Number(req.params.id);
     const { intoMasterProductId: targetId } = req.body as z.infer<typeof mergeMasterBody>;
     if (sourceId === targetId) {
-      throw badRequest("An entry cannot be merged into itself", "MERGE_INTO_SELF");
+      throw badRequest(MESSAGES.admin.mergeIntoSelf, "MERGE_INTO_SELF");
     }
 
     const merged = await db.transaction(async (tx) => {
@@ -343,18 +344,18 @@ adminCatalogRouter.post(
         .select()
         .from(masterProducts)
         .where(eq(masterProducts.id, sourceId));
-      if (!source) throw notFound("Master product not found", "MASTER_PRODUCT_NOT_FOUND");
+      if (!source) throw notFound(MESSAGES.common.masterProductNotFound, "MASTER_PRODUCT_NOT_FOUND");
 
       const [target] = await tx
         .select()
         .from(masterProducts)
         .where(eq(masterProducts.id, targetId));
       if (!target) {
-        throw notFound("Target master product not found", "TARGET_MASTER_PRODUCT_NOT_FOUND");
+        throw notFound(MESSAGES.admin.targetMasterProductNotFound, "TARGET_MASTER_PRODUCT_NOT_FOUND");
       }
       if (target.status !== MASTER_PRODUCT_STATUSES.APPROVED) {
         throw conflict(
-          "Links can only move onto an approved catalogue entry",
+          MESSAGES.admin.targetMasterProductNotApproved,
           "TARGET_MASTER_PRODUCT_NOT_APPROVED",
         );
       }
@@ -471,7 +472,7 @@ adminCatalogRouter.post(
         .from(products)
         .innerJoin(stores, eq(products.storeId, stores.id))
         .where(eq(products.id, productId));
-      if (!row) throw notFound("Product not found");
+      if (!row) throw notFound(MESSAGES.common.productNotFound);
 
       if (row.product.masterProductId !== null) {
         const [existingMaster] = await tx
@@ -611,7 +612,7 @@ adminCatalogRouter.patch(
       })
       .where(and(eq(products.id, productId), eq(products.isArchived, false)))
       .returning();
-    if (!updated) throw notFound("Product not found");
+    if (!updated) throw notFound(MESSAGES.common.productNotFound);
 
     res.json({ product: updated });
   },

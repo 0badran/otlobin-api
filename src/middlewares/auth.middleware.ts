@@ -4,6 +4,7 @@ import { type UserRole, USER_ROLES } from "../config/constants.ts";
 import { db } from "../db/index.ts";
 import { refreshTokens, storeUsers, users } from "../db/schema/index.ts";
 import { checkUserSessionStatus, extractBearerToken, verifyAccessToken } from "../services/token.service.ts";
+import { MESSAGES } from "../locales/ar.ts";
 import { forbidden, unauthorized } from "../utils/errors.ts";
 
 export interface AuthenticatedUser {
@@ -37,26 +38,26 @@ export async function requireAuth(
 ): Promise<void> {
   const token = extractBearerToken(req.headers.authorization);
   if (!token) {
-    throw unauthorized("يرجى تسجيل الدخول للمتابعة");
+    throw unauthorized(MESSAGES.common.unauthorized);
   }
 
   let payload;
   try {
     payload = await verifyAccessToken(token);
   } catch {
-    throw unauthorized("انتهت صلاحية الجلسة أو رمز الدخول غير صالح", "INVALID_TOKEN");
+    throw unauthorized(MESSAGES.auth.invalidToken, "INVALID_TOKEN");
   }
 
   const [user] = await db.select().from(users).where(eq(users.id, payload.userId));
   const sessionStatus = checkUserSessionStatus(user, payload.tokenVersion);
   if (sessionStatus === "inactive") {
-    throw unauthorized("الحساب غير نشط أو غير موجود", "ACCOUNT_INACTIVE");
+    throw unauthorized(MESSAGES.auth.accountInactiveOrMissing, "ACCOUNT_INACTIVE");
   }
   if (sessionStatus === "banned") {
-    throw forbidden("تم إيقاف هذا الحساب", "ACCOUNT_BANNED");
+    throw forbidden(MESSAGES.common.accountBanned, "ACCOUNT_BANNED");
   }
   if (sessionStatus === "revoked") {
-    throw unauthorized("تم تسجيل الخروج من هذه الجلسة، يرجى تسجيل الدخول مجدداً", "TOKEN_REVOKED");
+    throw unauthorized(MESSAGES.auth.tokenRevoked, "TOKEN_REVOKED");
   }
 
   const [session] = await db
@@ -71,7 +72,7 @@ export async function requireAuth(
       ),
     );
   if (!session) {
-    throw unauthorized("تم تسجيل الخروج من هذه الجلسة، يرجى تسجيل الدخول مجدداً", "TOKEN_REVOKED");
+    throw unauthorized(MESSAGES.auth.tokenRevoked, "TOKEN_REVOKED");
   }
 
   const authUser: AuthenticatedUser = {
@@ -105,7 +106,7 @@ export function requireRoles(...allowedRoles: UserRole[]) {
       throw unauthorized();
     }
     if (!allowedRoles.includes(req.user.role)) {
-      throw forbidden("ليس لديك صلاحية للقيام بهذا الإجراء", "FORBIDDEN_ROLE");
+      throw forbidden(MESSAGES.common.forbidden, "FORBIDDEN_ROLE");
     }
     next();
   };

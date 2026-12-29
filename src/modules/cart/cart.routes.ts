@@ -21,6 +21,7 @@ import {
 import { customerCartView } from "../../services/customer-view.service.ts";
 import { assertMaxQtyPerOrder, isCatalogItemAvailable } from "../../services/pricing.service.ts";
 import { computeStoreOpenMap } from "../../services/store-hours.service.ts";
+import { MESSAGES } from "../../locales/ar.ts";
 import { badRequest, notFound } from "../../utils/errors.ts";
 import {
   addCartItemBody,
@@ -57,16 +58,16 @@ cartRouter.post("/items", validate({ body: addCartItemBody }), async (req, res) 
     .innerJoin(storeCategories, eq(stores.categoryId, storeCategories.id))
     .where(eq(productVariants.id, variantId));
 
-  if (!variantRow) throw notFound("المنتج أو الحجم المطلوب غير موجود");
+  if (!variantRow) throw notFound(MESSAGES.cart.variantNotFound);
   const { variant, product, store, category } = variantRow;
 
-  if (!store.isApproved) throw badRequest("المتجر غير متاح للطلب حالياً", "STORE_NOT_APPROVED");
+  if (!store.isApproved) throw badRequest(MESSAGES.cart.storeNotApproved, "STORE_NOT_APPROVED");
 
   const openMap = await computeStoreOpenMap(db, [store]);
-  if (!openMap.get(store.id)) throw badRequest("المتجر مغلق حالياً", "STORE_CLOSED");
+  if (!openMap.get(store.id)) throw badRequest(MESSAGES.cart.storeClosed, "STORE_CLOSED");
 
   if (!isCatalogItemAvailable(product, variant)) {
-    throw badRequest("المنتج غير متوفر حالياً", "PRODUCT_UNAVAILABLE");
+    throw badRequest(MESSAGES.cart.productUnavailable, "PRODUCT_UNAVAILABLE");
   }
 
   const cart = await getOrCreateCustomerCart(db, customerId);
@@ -82,14 +83,14 @@ cartRouter.post("/items", validate({ body: addCartItemBody }), async (req, res) 
   if (!existingStoreIds.has(store.id) && existingStoreIds.size > 0) {
     if (!category.allowMultiStop || existingItems.some((i) => !i.allowMultiStop)) {
       throw badRequest(
-        "لا يمكن دمج هذا التصنيف مع متاجر أخرى في نفس الطلب",
+        MESSAGES.cart.multiStopNotAllowed,
         "MULTI_STOP_NOT_ALLOWED",
       );
     }
   }
   if (!existingStoreIds.has(store.id) && existingStoreIds.size >= settings.maxStoresPerOrder) {
     throw badRequest(
-      `لا يمكن الطلب من أكثر من ${settings.maxStoresPerOrder} متاجر في طلب واحد`,
+      MESSAGES.cart.maxStoresExceeded(settings.maxStoresPerOrder),
       "MAX_STORES_EXCEEDED",
     );
   }
@@ -99,7 +100,7 @@ cartRouter.post("/items", validate({ body: addCartItemBody }), async (req, res) 
   assertMaxQtyPerOrder(
     product.maxQtyPerOrder,
     newQty,
-    `الحد الأقصى للكمية المسموح بها من هذا المنتج هو ${product.maxQtyPerOrder}`,
+    MESSAGES.cart.maxQtyForItem(product.maxQtyPerOrder),
   );
 
   if (existingItem) {
@@ -133,14 +134,14 @@ cartRouter.patch(
     const { quantity, notes } = req.body as z.infer<typeof updateCartItemBody>;
 
     const [cart] = await db.select().from(carts).where(eq(carts.customerId, req.user!.id));
-    if (!cart) throw notFound("السلة غير موجودة");
+    if (!cart) throw notFound(MESSAGES.cart.notFound);
 
     const [item] = await db
       .select({ cartItem: cartItems, product: products })
       .from(cartItems)
       .innerJoin(products, eq(cartItems.productId, products.id))
       .where(and(eq(cartItems.id, itemId), eq(cartItems.cartId, cart.id)));
-    if (!item) throw notFound("المنتج غير موجود في السلة");
+    if (!item) throw notFound(MESSAGES.cart.itemNotFound);
 
     assertMaxQtyPerOrder(item.product.maxQtyPerOrder, quantity);
 
@@ -160,13 +161,13 @@ cartRouter.patch(
 cartRouter.delete("/items/:itemId", validate({ params: cartItemIdParam }), async (req, res) => {
   const itemId = Number(req.params.itemId);
   const [cart] = await db.select().from(carts).where(eq(carts.customerId, req.user!.id));
-  if (!cart) throw notFound("السلة غير موجودة");
+  if (!cart) throw notFound(MESSAGES.cart.notFound);
 
   const deleted = await db
     .delete(cartItems)
     .where(and(eq(cartItems.id, itemId), eq(cartItems.cartId, cart.id)))
     .returning();
-  if (deleted.length === 0) throw notFound("المنتج غير موجود في السلة");
+  if (deleted.length === 0) throw notFound(MESSAGES.cart.itemNotFound);
 
   res.json({ cart: customerCartView(await buildCartPreview(db, req.user!.id)) });
 });

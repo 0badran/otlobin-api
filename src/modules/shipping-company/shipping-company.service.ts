@@ -21,6 +21,7 @@ import {
 } from "../../db/schema/index.ts";
 import { revokePendingStopPickupOtps } from "../../services/order-lifecycle.service.ts";
 import { notifyDriverAssigned } from "../../services/notification.service.ts";
+import { MESSAGES } from "../../locales/ar.ts";
 import { badRequest, conflict, notFound } from "../../utils/errors.ts";
 import { ageFromBirthDate } from "../../utils/validation.ts";
 import { orderAreaLabel } from "../../utils/order-area.ts";
@@ -44,7 +45,7 @@ export async function getCompanyProfile(companyId: number) {
     .leftJoin(shippingCompanyProfiles, eq(shippingCompanyProfiles.userId, users.id))
     .where(and(eq(users.id, companyId), eq(users.role, USER_ROLES.SHIPPING_COMPANY)));
   if (!company) {
-    throw notFound("Shipping company not found");
+    throw notFound(MESSAGES.shippingCompany.notFound);
   }
   return company;
 }
@@ -97,7 +98,7 @@ export async function updateCompanyAddress(companyId: number, input: CompanyAddr
     const lat = input.lat !== undefined ? input.lat : (existing?.lat ?? null);
     const lng = input.lng !== undefined ? input.lng : (existing?.lng ?? null);
     if ((lat === null) !== (lng === null)) {
-      throw badRequest("lat and lng must be sent together", "COORDS_PAIRED");
+      throw badRequest(MESSAGES.validation.coordsPaired, "COORDS_PAIRED");
     }
 
     const values = {
@@ -200,7 +201,7 @@ export async function getCompanyDriverOrThrow(companyId: number, driverId: numbe
       ),
     );
   if (!driver) {
-    throw notFound("Driver not found for this company");
+    throw notFound(MESSAGES.shippingCompany.driverNotFound);
   }
   return driver;
 }
@@ -305,7 +306,7 @@ export async function createCompanyDriver(
 ) {
   const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.phone, input.phone));
   if (existing) {
-    throw conflict("Phone number is already registered", "PHONE_TAKEN");
+    throw conflict(MESSAGES.common.phoneTaken, "PHONE_TAKEN");
   }
 
   return db.transaction(async (tx) => {
@@ -491,13 +492,13 @@ export async function assignDriverToOrder(
       .where(eq(parentOrders.id, orderId))
       .for("update");
     if (!order) {
-      throw notFound("Order not found");
+      throw notFound(MESSAGES.common.orderNotFound);
     }
     if (order.driverId !== null) {
-      throw conflict("Order already has a driver", "ORDER_ALREADY_ASSIGNED");
+      throw conflict(MESSAGES.shippingCompany.orderAlreadyAssigned, "ORDER_ALREADY_ASSIGNED");
     }
     if (order.status !== PARENT_ORDER_STATUSES.READY_FOR_DRIVER) {
-      throw badRequest("Order is not ready for assignment", "INVALID_ORDER_STATE");
+      throw badRequest(MESSAGES.shippingCompany.orderNotReadyForAssignment, "INVALID_ORDER_STATE");
     }
 
     // Nobody takes an order after he has started collecting: he may already be carrying stock.
@@ -512,7 +513,7 @@ export async function assignDriverToOrder(
       );
     if ((taken?.count ?? 0) > 0) {
       throw conflict(
-        "The driver has already taken goods from a store, so this order cannot be assigned again",
+        MESSAGES.shippingCompany.goodsAlreadyPickedUpAssign,
         "GOODS_ALREADY_PICKED_UP",
       );
     }
@@ -534,13 +535,13 @@ export async function assignDriverToOrder(
         ),
       );
     if (!driver) {
-      throw notFound("Driver not found for this company");
+      throw notFound(MESSAGES.shippingCompany.driverNotFound);
     }
     if (!driver.isActive) {
-      throw badRequest("Driver is deactivated", "DRIVER_INACTIVE");
+      throw badRequest(MESSAGES.shippingCompany.driverInactive, "DRIVER_INACTIVE");
     }
     if (driver.isAvailable !== true) {
-      throw conflict("Driver is not available for assignment", "DRIVER_NOT_AVAILABLE");
+      throw conflict(MESSAGES.shippingCompany.driverNotAvailable, "DRIVER_NOT_AVAILABLE");
     }
 
     const now = new Date();
@@ -607,15 +608,15 @@ export async function reassignCompanyOrderDriver(
       .where(eq(parentOrders.id, orderId))
       .for("update");
     if (!order) {
-      throw notFound("Order not found");
+      throw notFound(MESSAGES.common.orderNotFound);
     }
 
     const companyDriverIds = await listCompanyDriverIds(companyId);
     if (order.driverId === null || !companyDriverIds.includes(order.driverId)) {
-      throw notFound("Order not found for this company");
+      throw notFound(MESSAGES.shippingCompany.orderNotFound);
     }
     if (order.driverId === driverId) {
-      throw badRequest("This driver already has the order", "DRIVER_ALREADY_ASSIGNED");
+      throw badRequest(MESSAGES.shippingCompany.driverAlreadyAssignedToOrder, "DRIVER_ALREADY_ASSIGNED");
     }
 
     const stops = await tx
@@ -629,7 +630,7 @@ export async function reassignCompanyOrderDriver(
       stops.some((stop) => (GOODS_TAKEN_STOP_STATUSES as readonly string[]).includes(stop.status))
     ) {
       throw conflict(
-        "The driver has already taken goods from a store, so this order cannot be reassigned",
+        MESSAGES.common.goodsAlreadyPickedUpReassign,
         "GOODS_ALREADY_PICKED_UP",
       );
     }
@@ -638,7 +639,7 @@ export async function reassignCompanyOrderDriver(
       order.status !== PARENT_ORDER_STATUSES.DRIVER_ASSIGNED &&
       order.status !== PARENT_ORDER_STATUSES.IN_PICKUP
     ) {
-      throw badRequest("Driver cannot be reassigned in this order stage", "INVALID_ORDER_STATE");
+      throw badRequest(MESSAGES.common.cannotReassignInOrderStage, "INVALID_ORDER_STATE");
     }
 
     const [driver] = await tx
@@ -658,13 +659,13 @@ export async function reassignCompanyOrderDriver(
         ),
       );
     if (!driver) {
-      throw notFound("Driver not found for this company");
+      throw notFound(MESSAGES.shippingCompany.driverNotFound);
     }
     if (!driver.isActive) {
-      throw badRequest("Driver is deactivated", "DRIVER_INACTIVE");
+      throw badRequest(MESSAGES.shippingCompany.driverInactive, "DRIVER_INACTIVE");
     }
     if (driver.isAvailable !== true) {
-      throw conflict("Driver is not available for assignment", "DRIVER_NOT_AVAILABLE");
+      throw conflict(MESSAGES.shippingCompany.driverNotAvailable, "DRIVER_NOT_AVAILABLE");
     }
 
     await revokePendingStopPickupOtps(
@@ -713,21 +714,21 @@ export async function confirmOrderCollection(
       .where(eq(parentOrders.id, orderId))
       .for("update");
     if (!order) {
-      throw notFound("Order not found");
+      throw notFound(MESSAGES.common.orderNotFound);
     }
 
     const driverIds = await listCompanyDriverIds(companyId);
     if (order.driverId === null || !driverIds.includes(order.driverId)) {
-      throw notFound("Order not found for this company");
+      throw notFound(MESSAGES.shippingCompany.orderNotFound);
     }
     if (order.status !== PARENT_ORDER_STATUSES.DELIVERED) {
       throw badRequest(
-        "Only a delivered order can have its collection confirmed",
+        MESSAGES.shippingCompany.collectionOnlyDelivered,
         "INVALID_ORDER_STATE",
       );
     }
     if (order.collectionConfirmedAt !== null) {
-      throw conflict("Collection already confirmed", "COLLECTION_ALREADY_CONFIRMED");
+      throw conflict(MESSAGES.shippingCompany.collectionAlreadyConfirmed, "COLLECTION_ALREADY_CONFIRMED");
     }
 
     const [updated] = await tx

@@ -26,6 +26,7 @@ import {
   verifyRefreshToken,
   verifyRegistrationToken,
 } from "../../services/token.service.ts";
+import { MESSAGES } from "../../locales/ar.ts";
 import { badRequest, conflict, forbidden, notFound, unauthorized } from "../../utils/errors.ts";
 
 function isUniqueViolation(err: unknown): boolean {
@@ -111,13 +112,13 @@ export async function sendCustomerOtp(email: string) {
   const [existingUser] = await db.select().from(users).where(eq(users.email, email));
   if (existingUser) {
     if (existingUser.role !== USER_ROLES.CUSTOMER) {
-      throw forbidden("يرجى استخدام شاشة دخول الإدارة/الموظفين لهذا الحساب", "ROLE_MISMATCH");
+      throw forbidden(MESSAGES.auth.useStaffLogin, "ROLE_MISMATCH");
     }
     if (existingUser.isBanned) {
-      throw forbidden("تم إيقاف هذا الحساب", "ACCOUNT_BANNED");
+      throw forbidden(MESSAGES.common.accountBanned, "ACCOUNT_BANNED");
     }
     if (!existingUser.isActive) {
-      throw forbidden("هذا الحساب غير نشط", "ACCOUNT_INACTIVE");
+      throw forbidden(MESSAGES.common.accountInactive, "ACCOUNT_INACTIVE");
     }
   }
 
@@ -157,13 +158,13 @@ export async function verifyCustomerOtp(input: {
     .limit(1);
 
   if (!latestOtp) {
-    throw badRequest("لا يوجد رمز تحقق نشط لهذا البريد الإلكتروني", "OTP_NOT_FOUND");
+    throw badRequest(MESSAGES.common.noActiveOtp, "OTP_NOT_FOUND");
   }
   if (latestOtp.expiresAt.getTime() <= Date.now()) {
-    throw badRequest("انتهت صلاحية رمز التحقق", "OTP_EXPIRED");
+    throw badRequest(MESSAGES.common.otpExpired, "OTP_EXPIRED");
   }
   if (latestOtp.attempts >= 5) {
-    throw badRequest("تم تجاوز الحد الأقصى لمحاولات إدخال الرمز، يرجى طلب رمز جديد", "OTP_LOCKED");
+    throw badRequest(MESSAGES.common.otpLocked, "OTP_LOCKED");
   }
 
   if (!verifyOtpHash(code, email, latestOtp.codeHash)) {
@@ -171,7 +172,7 @@ export async function verifyCustomerOtp(input: {
       .update(otpCodes)
       .set({ attempts: latestOtp.attempts + 1 })
       .where(eq(otpCodes.id, latestOtp.id));
-    throw badRequest("رمز التحقق غير صحيح", "INVALID_OTP");
+    throw badRequest(MESSAGES.common.invalidOtp, "INVALID_OTP");
   }
 
   const [consumed] = await db
@@ -181,7 +182,7 @@ export async function verifyCustomerOtp(input: {
     .returning({ id: otpCodes.id });
 
   if (!consumed) {
-    throw badRequest("لا يوجد رمز تحقق نشط لهذا البريد الإلكتروني", "OTP_NOT_FOUND");
+    throw badRequest(MESSAGES.common.noActiveOtp, "OTP_NOT_FOUND");
   }
 
   const [user] = await db.select().from(users).where(eq(users.email, email));
@@ -197,10 +198,10 @@ export async function verifyCustomerOtp(input: {
   }
 
   if (user.role !== USER_ROLES.CUSTOMER) {
-    throw forbidden("يرجى استخدام شاشة دخول الإدارة/الموظفين لهذا الحساب", "ROLE_MISMATCH");
+    throw forbidden(MESSAGES.auth.useStaffLogin, "ROLE_MISMATCH");
   }
-  if (user.isBanned) throw forbidden("تم إيقاف هذا الحساب", "ACCOUNT_BANNED");
-  if (!user.isActive) throw forbidden("هذا الحساب غير نشط", "ACCOUNT_INACTIVE");
+  if (user.isBanned) throw forbidden(MESSAGES.common.accountBanned, "ACCOUNT_BANNED");
+  if (!user.isActive) throw forbidden(MESSAGES.common.accountInactive, "ACCOUNT_INACTIVE");
 
   const tokens = await issueSessionTokens(user, deviceLabel, {
     replacePreviousSessions: !MULTI_DEVICE_ROLES.has(user.role as UserRole),
@@ -219,17 +220,17 @@ export async function registerCustomer(input: {
   try {
     verified = await verifyRegistrationToken(input.registrationToken);
   } catch {
-    throw unauthorized("انتهت صلاحية جلسة التحقق، يرجى تأكيد البريد الإلكتروني مجدداً", "INVALID_REGISTRATION_TOKEN");
+    throw unauthorized(MESSAGES.auth.invalidRegistrationToken, "INVALID_REGISTRATION_TOKEN");
   }
 
   const email = input.email.trim().toLowerCase();
   if (email !== verified.email) {
-    throw badRequest("البريد الإلكتروني لا يطابق البريد الذي تم التحقق منه", "EMAIL_MISMATCH");
+    throw badRequest(MESSAGES.auth.emailMismatch, "EMAIL_MISMATCH");
   }
 
   const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, email));
   if (existing) {
-    throw conflict("هذا البريد الإلكتروني مسجل بالفعل", "EMAIL_TAKEN");
+    throw conflict(MESSAGES.auth.emailTaken, "EMAIL_TAKEN");
   }
 
   const passwordHash = await bcrypt.hash(input.password, 10);
@@ -248,7 +249,7 @@ export async function registerCustomer(input: {
       .returning();
   } catch (err) {
     if (isUniqueViolation(err)) {
-      throw conflict("هذا البريد الإلكتروني مسجل بالفعل", "EMAIL_TAKEN");
+      throw conflict(MESSAGES.auth.emailTaken, "EMAIL_TAKEN");
     }
     throw err;
   }
@@ -267,16 +268,16 @@ export async function loginCustomerWithPassword(input: {
   const email = input.email.trim().toLowerCase();
   const [user] = await db.select().from(users).where(eq(users.email, email));
   if (!user || !user.passwordHash || user.role !== USER_ROLES.CUSTOMER) {
-    throw unauthorized("البريد الإلكتروني أو كلمة المرور غير صحيحة", "INVALID_CREDENTIALS");
+    throw unauthorized(MESSAGES.auth.invalidEmailOrPassword, "INVALID_CREDENTIALS");
   }
 
   const valid = await bcrypt.compare(input.password, user.passwordHash);
   if (!valid) {
-    throw unauthorized("البريد الإلكتروني أو كلمة المرور غير صحيحة", "INVALID_CREDENTIALS");
+    throw unauthorized(MESSAGES.auth.invalidEmailOrPassword, "INVALID_CREDENTIALS");
   }
 
-  if (user.isBanned) throw forbidden("تم إيقاف هذا الحساب", "ACCOUNT_BANNED");
-  if (!user.isActive) throw forbidden("هذا الحساب غير نشط", "ACCOUNT_INACTIVE");
+  if (user.isBanned) throw forbidden(MESSAGES.common.accountBanned, "ACCOUNT_BANNED");
+  if (!user.isActive) throw forbidden(MESSAGES.common.accountInactive, "ACCOUNT_INACTIVE");
 
   const tokens = await issueSessionTokens(user, input.deviceLabel, {
     replacePreviousSessions: !MULTI_DEVICE_ROLES.has(user.role as UserRole),
@@ -298,15 +299,15 @@ async function loginOrRegisterOAuthCustomer(input: {
   let isNewUser = false;
 
   if (user) {
-    if (user.isBanned) throw forbidden("تم إيقاف هذا الحساب", "ACCOUNT_BANNED");
-    if (!user.isActive) throw forbidden("هذا الحساب غير نشط", "ACCOUNT_INACTIVE");
+    if (user.isBanned) throw forbidden(MESSAGES.common.accountBanned, "ACCOUNT_BANNED");
+    if (!user.isActive) throw forbidden(MESSAGES.common.accountInactive, "ACCOUNT_INACTIVE");
     if (user.role !== USER_ROLES.CUSTOMER) {
-      throw forbidden("يرجى استخدام شاشة دخول الإدارة/الموظفين لهذا الحساب", "ROLE_MISMATCH");
+      throw forbidden(MESSAGES.auth.useStaffLogin, "ROLE_MISMATCH");
     }
   } else {
     if (!input.email || !input.emailVerified) {
       throw badRequest(
-        "يلزم توفير بريد إلكتروني موثّق عند تسجيل الدخول لأول مرة",
+        MESSAGES.auth.verifiedEmailRequiredFirstLogin,
         input.provider === "apple" ? "APPLE_EMAIL_REQUIRED" : "INVALID_GOOGLE_TOKEN",
       );
     }
@@ -316,7 +317,7 @@ async function loginOrRegisterOAuthCustomer(input: {
       .from(users)
       .where(eq(users.email, input.email));
     if (existingByEmail) {
-      throw conflict("هذا البريد الإلكتروني مسجل بالفعل بطريقة دخول أخرى", "EMAIL_TAKEN");
+      throw conflict(MESSAGES.auth.emailTakenByOtherProvider, "EMAIL_TAKEN");
     }
 
     const resolvedName = (input.name?.trim() || defaultNameFromEmail(input.email)).slice(0, 120);
@@ -381,14 +382,14 @@ export async function loginStaffUser(input: {
 }) {
   const [user] = await db.select().from(users).where(eq(users.phone, input.phone));
   if (!user || !user.passwordHash || user.role === USER_ROLES.CUSTOMER) {
-    throw unauthorized("بيانات الدخول غير صحيحة", "INVALID_CREDENTIALS");
+    throw unauthorized(MESSAGES.auth.invalidCredentials, "INVALID_CREDENTIALS");
   }
-  if (user.isBanned) throw forbidden("تم إيقاف هذا الحساب", "ACCOUNT_BANNED");
-  if (!user.isActive) throw forbidden("هذا الحساب غير نشط", "ACCOUNT_INACTIVE");
+  if (user.isBanned) throw forbidden(MESSAGES.common.accountBanned, "ACCOUNT_BANNED");
+  if (!user.isActive) throw forbidden(MESSAGES.common.accountInactive, "ACCOUNT_INACTIVE");
 
   const valid = await bcrypt.compare(input.password, user.passwordHash);
   if (!valid) {
-    throw unauthorized("بيانات الدخول غير صحيحة", "INVALID_CREDENTIALS");
+    throw unauthorized(MESSAGES.auth.invalidCredentials, "INVALID_CREDENTIALS");
   }
 
   const tokens = await issueSessionTokens(user, input.deviceLabel, {
@@ -417,7 +418,7 @@ export async function rotateRefreshToken(refreshToken: string) {
   try {
     payload = await verifyRefreshToken(refreshToken);
   } catch {
-    throw unauthorized("انتهت صلاحية الجلسة، يرجى تسجيل الدخول مجدداً", "INVALID_REFRESH_TOKEN");
+    throw unauthorized(MESSAGES.auth.sessionExpired, "INVALID_REFRESH_TOKEN");
   }
 
   const now = new Date();
@@ -442,12 +443,12 @@ export async function rotateRefreshToken(refreshToken: string) {
       });
 
     if (!stored) {
-      throw unauthorized("انتهت صلاحية الجلسة، يرجى تسجيل الدخول مجدداً", "REFRESH_REVOKED");
+      throw unauthorized(MESSAGES.auth.sessionExpired, "REFRESH_REVOKED");
     }
 
     const [user] = await tx.select().from(users).where(eq(users.id, payload.userId));
     if (checkUserSessionStatus(user, payload.tokenVersion) !== "ok") {
-      throw forbidden("الجلسة لم تعد صالحة، يرجى تسجيل الدخول مجدداً", "SESSION_INVALIDATED");
+      throw forbidden(MESSAGES.auth.sessionInvalidated, "SESSION_INVALIDATED");
     }
 
     const [newSession] = await tx
@@ -515,12 +516,12 @@ export async function logoutOtherSessionsWithPassword(
 ): Promise<void> {
   const [user] = await db.select().from(users).where(eq(users.id, userId));
   if (!user?.passwordHash) {
-    throw badRequest("هذا الحساب لا يحتوي على كلمة مرور للتحقق", "NO_PASSWORD");
+    throw badRequest(MESSAGES.auth.noPasswordToVerify, "NO_PASSWORD");
   }
 
   const matches = await bcrypt.compare(password, user.passwordHash);
   if (!matches) {
-    throw badRequest("كلمة المرور الحالية غير صحيحة", "INVALID_PASSWORD");
+    throw badRequest(MESSAGES.common.invalidCurrentPassword, "INVALID_PASSWORD");
   }
 
   const now = new Date();
@@ -574,10 +575,10 @@ export async function resetAccountPasswordToDefault(
     .where(and(eq(users.id, userId), eq(users.role, expectedRole)));
 
   if (!user) {
-    throw notFound("الحساب غير موجود");
+    throw notFound(MESSAGES.common.accountNotFound);
   }
   if (!user.phone) {
-    throw badRequest("الحساب لا يحتوي على رقم هاتف", "PHONE_REQUIRED");
+    throw badRequest(MESSAGES.auth.phoneRequired, "PHONE_REQUIRED");
   }
 
   const passwordHash = await bcrypt.hash(user.phone, 10);

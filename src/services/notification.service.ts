@@ -21,6 +21,7 @@ import {
   storeUsers,
   users,
 } from "../db/schema/index.ts";
+import { MESSAGES } from "../locales/ar.ts";
 import { getSocketIO } from "../realtime/socket.ts";
 import { isStopDropped } from "./order-lifecycle.service.ts";
 import { orderAreaLabel } from "../utils/order-area.ts";
@@ -233,8 +234,12 @@ export interface DriverAssignmentBrief {
 export function buildDriverAssignmentAnnouncement(brief: DriverAssignmentBrief) {
   return {
     payload: brief,
-    title: `${BRAND_NAME_AR} - طلب جديد`,
-    body: `طلب ${brief.orderNumber} - ${brief.storesCount} محل - ${brief.totalStorePayPiasters / 100} ج.م للمحلات`,
+    title: MESSAGES.notifications.driverAssignedTitle,
+    body: MESSAGES.notifications.driverAssignedBody(
+      brief.orderNumber,
+      brief.storesCount,
+      brief.totalStorePayPiasters / 100,
+    ),
   };
 }
 
@@ -323,8 +328,8 @@ export async function notifyCompanyDriverNoPickup(input: {
       minutesWaited: input.minutesWaited,
     },
     {
-      title: `${BRAND_NAME_AR} - السائق لم يستلم بعد`,
-      body: `السائق ${input.driverName} لم يستلم أي شيء من المحلات بعد (طلب ${input.orderNumber})`,
+      title: MESSAGES.notifications.companyDriverNoPickupTitle,
+      body: MESSAGES.notifications.companyDriverNoPickupBody(input.driverName, input.orderNumber),
       highPrioritySound: true,
     },
   );
@@ -339,11 +344,11 @@ export async function notifyStoreNewStop(
     stopCode: string;
     slaDeadlineAt: Date;
   },
-  title = `${BRAND_NAME_AR} - طلب جديد`,
+  title: string = MESSAGES.notifications.storeNewStopTitle,
 ): Promise<void> {
   await emitAndPushToStore(storeId, "store:new_stop", data, {
     title,
-    body: `طلب جديد ${data.stopCode} بانتظار موافقتك خلال 5 دقائق`,
+    body: MESSAGES.notifications.storeNewStopBody(data.stopCode),
     highPrioritySound: true,
   });
 }
@@ -370,8 +375,12 @@ export function buildAvailableOrderAnnouncement(order: {
       storePayPiasters: order.totalDriverPayStoresPiasters,
       storesCount: order.stopsCount,
     },
-    title: `${BRAND_NAME_AR} - طلب جديد متاح`,
-    body: `طلب جديد في ${areaName} - ${order.stopsCount} محل - ${order.totalDriverPayStoresPiasters / 100} ج.م للمحلات`,
+    title: MESSAGES.notifications.availableOrderTitle,
+    body: MESSAGES.notifications.availableOrderBody(
+      areaName,
+      order.stopsCount,
+      order.totalDriverPayStoresPiasters / 100,
+    ),
   };
 }
 
@@ -421,28 +430,28 @@ const COMPANY_ORDER_STATUS_MESSAGES: Partial<
   Record<ParentOrderStatus, { title: string; body: (orderNumber: string) => string }>
 > = {
   [PARENT_ORDER_STATUSES.IN_PICKUP]: {
-    title: `${BRAND_NAME_AR} - جاري الاستلام`,
-    body: (n) => `بدأ السائق استلام الطلب ${n} من المحلات`,
+    title: MESSAGES.notifications.companyOrderStatus.inPickupTitle,
+    body: MESSAGES.notifications.companyOrderStatus.inPickupBody,
   },
   [PARENT_ORDER_STATUSES.OUT_FOR_DELIVERY]: {
-    title: `${BRAND_NAME_AR} - الطلب في الطريق`,
-    body: (n) => `الطلب ${n} تم استلامه بالكامل وفي الطريق للعميل`,
+    title: MESSAGES.notifications.companyOrderStatus.outForDeliveryTitle,
+    body: MESSAGES.notifications.companyOrderStatus.outForDeliveryBody,
   },
   [PARENT_ORDER_STATUSES.DELIVERED]: {
-    title: `${BRAND_NAME_AR} - تم التسليم`,
-    body: (n) => `تم تسليم الطلب ${n} بنجاح`,
+    title: MESSAGES.notifications.companyOrderStatus.deliveredTitle,
+    body: MESSAGES.notifications.companyOrderStatus.deliveredBody,
   },
   [PARENT_ORDER_STATUSES.RETURNING]: {
-    title: `${BRAND_NAME_AR} - مرتجع قادم`,
-    body: (n) => `تعذر تسليم الطلب ${n} وجاري إرجاعه للمحلات`,
+    title: MESSAGES.notifications.companyOrderStatus.returningTitle,
+    body: MESSAGES.notifications.companyOrderStatus.returningBody,
   },
   [PARENT_ORDER_STATUSES.RETURNED]: {
-    title: `${BRAND_NAME_AR} - تم الإرجاع`,
-    body: (n) => `تم إرجاع الطلب ${n} للمحلات بالكامل`,
+    title: MESSAGES.notifications.companyOrderStatus.returnedTitle,
+    body: MESSAGES.notifications.companyOrderStatus.returnedBody,
   },
   [PARENT_ORDER_STATUSES.CANCELLED]: {
-    title: `${BRAND_NAME_AR} - تم إلغاء الطلب`,
-    body: (n) => `تم إلغاء الطلب ${n}`,
+    title: MESSAGES.notifications.companyOrderStatus.cancelledTitle,
+    body: MESSAGES.notifications.companyOrderStatus.cancelledBody,
   },
 };
 
@@ -613,8 +622,8 @@ export async function notifyOrderStatusChanged(
           "order:status_changed",
           { parentOrderId: input.order.id, status: input.status },
           {
-            title: `${BRAND_NAME_AR} - تم تأكيد طلبك`,
-            body: `تم تأكيد طلبك ${input.order.orderNumber} وجاري تجهيزه`,
+            title: MESSAGES.notifications.customerOrderConfirmedTitle,
+            body: MESSAGES.notifications.customerOrderConfirmedBody(input.order.orderNumber),
           },
         );
       }
@@ -646,8 +655,8 @@ export async function notifyOrderStatusChanged(
           "order:out_for_delivery",
           { parentOrderId: input.order.id, orderNumber: input.order.orderNumber },
           {
-            title: `${BRAND_NAME_AR} - الدليفري في طريقه إليك`,
-            body: `الدليفري في طريقه إليك بالطلب ${input.order.orderNumber}`,
+            title: MESSAGES.notifications.customerOutForDeliveryTitle,
+            body: MESSAGES.notifications.customerOutForDeliveryBody(input.order.orderNumber),
           },
         );
         if (input.order.driverId) {
@@ -664,8 +673,10 @@ export async function notifyOrderStatusChanged(
             "order:updated",
             { parentOrderId: input.order.id, status: input.status },
             {
-              title: `${BRAND_NAME_AR} - تحديث على طلبك`,
-              body: `حدث إلغاء طارئ في أحد المحلات؛ تم تحديث الفاتورة إلى ${input.order.totalCustomerDuePiasters / 100} ج.`,
+              title: MESSAGES.notifications.customerOrderUpdatedTitle,
+              body: MESSAGES.notifications.customerEmergencyCancelUpdateBody(
+                input.order.totalCustomerDuePiasters / 100,
+              ),
             },
           );
         }
@@ -693,8 +704,8 @@ export async function notifyOrderStatusChanged(
         "order:delivered",
         { parentOrderId: input.order.id, orderNumber: input.order.orderNumber },
         {
-          title: `${BRAND_NAME_AR} - تم التسليم`,
-          body: `تم تسليم طلبك ${input.order.orderNumber} بنجاح`,
+          title: MESSAGES.notifications.customerOrderDeliveredTitle,
+          body: MESSAGES.notifications.customerOrderDeliveredBody(input.order.orderNumber),
         },
       );
       await notifyOwningShippingCompany({
@@ -714,11 +725,13 @@ export async function notifyOrderStatusChanged(
           "order:delivery_failed",
           { parentOrderId: input.order.id, addedDebtPiasters: input.addedDebtPiasters },
           {
-            title: `${BRAND_NAME_AR} - تعذر تسليم الطلب`,
+            title: MESSAGES.notifications.customerDeliveryFailedTitle,
             body:
               input.addedDebtPiasters > 0
-                ? `تم إرجاع الطلب وتسجيل رسوم التوصيل (${input.addedDebtPiasters / 100} ج) كمديونية; تكرار الرفض يؤدي لحظر الحساب.`
-                : "تم إرجاع الطلب للمحلات.",
+                ? MESSAGES.notifications.customerDeliveryFailedWithDebtBody(
+                    input.addedDebtPiasters / 100,
+                  )
+                : MESSAGES.notifications.customerDeliveryFailedNoDebtBody,
           },
         );
       }
@@ -728,8 +741,8 @@ export async function notifyOrderStatusChanged(
           "store:return_incoming",
           { parentOrderId: input.order.id, stopId: r.stopId, stopCode: r.stopCode },
           {
-            title: `${BRAND_NAME_AR} - مرتجع قادم للمحل`,
-            body: `المندوب في طريقه لإرجاع الطلب ${r.stopCode}، برجاء تجهيز كود الإرجاع.`,
+            title: MESSAGES.notifications.storeReturnIncomingTitle,
+            body: MESSAGES.notifications.storeReturnIncomingBody(r.stopCode),
           },
         );
       }
@@ -806,11 +819,15 @@ export async function notifyCustomerItemDecisionResolved(input: {
       quantity: input.quantity,
     },
     {
-      title: `${BRAND_NAME_AR} - تحديث على طلبك`,
+      title: MESSAGES.notifications.customerOrderUpdatedTitle,
       body:
         input.outcome === "substituted"
-          ? `تم استبدال ${input.itemName} في طلبك ${input.orderNumber} بقيمة ${total} ج.م`
-          : `تم استرداد قيمة ${input.itemName} من طلبك ${input.orderNumber}`,
+          ? MESSAGES.notifications.customerItemSubstitutedBody(
+              input.itemName,
+              input.orderNumber,
+              total,
+            )
+          : MESSAGES.notifications.customerItemRefundedBody(input.itemName, input.orderNumber),
     },
   );
 }
@@ -833,8 +850,12 @@ export async function notifyCustomerStoreChanged(input: {
       newStoreName: input.newStoreName,
     },
     {
-      title: `${BRAND_NAME_AR} - تم تغيير المحل`,
-      body: `تم استبدال محل ${input.oldStoreName} بمحل ${input.newStoreName} لنفس الأصناف وبنفس القيمة في طلبك ${input.orderNumber}.`,
+      title: MESSAGES.notifications.customerStoreChangedTitle,
+      body: MESSAGES.notifications.customerStoreChangedBody(
+        input.oldStoreName,
+        input.newStoreName,
+        input.orderNumber,
+      ),
     },
   );
 }
@@ -857,25 +878,31 @@ export async function notifyCustomerStoreRemoved(input: {
       totalCustomerDuePiasters: input.totalCustomerDuePiasters,
     },
     {
-      title: `${BRAND_NAME_AR} - تحديث على طلبك`,
-      body: `لم نتمكن من توفير أصناف محل ${input.storeName}؛ تم استبعادها من طلبك واسترداد قيمتها. إجمالي طلبك الآن ${input.totalCustomerDuePiasters / 100} ج.م.`,
+      title: MESSAGES.notifications.customerOrderUpdatedTitle,
+      body: MESSAGES.notifications.customerStoreRemovedBody(
+        input.storeName,
+        input.totalCustomerDuePiasters / 100,
+      ),
     },
   );
 }
 
 const CANCEL_REASON_LABELS: Record<string, string> = {
-  "Cancelled by customer": "تم الإلغاء بناءً على طلبك",
-  "Customer cancelled the last store on the order": "تم إلغاء آخر متجر في الطلب بناءً على طلبك",
-  "No store could supply the order": "لم يتمكن أي متجر من توفير أصناف الطلب",
-  "Store rejected the order": "تعذر قبول الطلب من المتجر",
-  "Emergency store cancellation": "إلغاء طارئ من المتجر",
-  "Every item was unavailable after acceptance": "عدم توفر جميع الأصناف في المتجر",
-  "Store could not supply half of the stop or more": "تعذر على المتجر توفير نصف أصناف الطلب أو أكثر",
-  [DELIVERY_FAILURE_REASONS.CUSTOMER_REFUSED]: "رفض العميل استلام الطلب",
-  [DELIVERY_FAILURE_REASONS.CUSTOMER_NO_ANSWER]: "تعذر الوصول إلى العميل",
-  [DELIVERY_FAILURE_REASONS.DRIVER_ISSUE]: "مشكلة أثناء التوصيل",
-  [DELIVERY_FAILURE_REASONS.STORE_ISSUE]: "مشكلة في الطلب من المتجر",
-  [DELIVERY_FAILURE_REASONS.OTHER]: "سبب آخر",
+  "Cancelled by customer": MESSAGES.notifications.cancelReasons.byCustomer,
+  "Customer cancelled the last store on the order":
+    MESSAGES.notifications.cancelReasons.lastStoreByCustomer,
+  "No store could supply the order": MESSAGES.notifications.cancelReasons.noStoreCouldSupply,
+  "Store rejected the order": MESSAGES.store.defaultRejectReason,
+  "Emergency store cancellation": MESSAGES.store.defaultEmergencyCancelReason,
+  "Every item was unavailable after acceptance":
+    MESSAGES.notifications.cancelReasons.everyItemUnavailable,
+  "Store could not supply half of the stop or more": MESSAGES.store.halfItemsUnavailableReason,
+  [DELIVERY_FAILURE_REASONS.CUSTOMER_REFUSED]: MESSAGES.notifications.cancelReasons.customerRefused,
+  [DELIVERY_FAILURE_REASONS.CUSTOMER_NO_ANSWER]:
+    MESSAGES.notifications.cancelReasons.customerNoAnswer,
+  [DELIVERY_FAILURE_REASONS.DRIVER_ISSUE]: MESSAGES.notifications.cancelReasons.driverIssue,
+  [DELIVERY_FAILURE_REASONS.STORE_ISSUE]: MESSAGES.notifications.cancelReasons.storeIssue,
+  [DELIVERY_FAILURE_REASONS.OTHER]: MESSAGES.notifications.cancelReasons.other,
 };
 
 /**
@@ -885,14 +912,14 @@ const CANCEL_REASON_LABELS: Record<string, string> = {
 export function formatCancelReason(reason: string | null | undefined): string {
   const trimmed = reason?.trim();
   if (!trimmed) {
-    return "لم يتم تحديد سبب";
+    return MESSAGES.notifications.cancelReasons.unspecified;
   }
   const exact = CANCEL_REASON_LABELS[trimmed];
   if (exact) {
     return exact;
   }
   if (/^No answer within \d+ minutes$/i.test(trimmed)) {
-    return "انتهت مهلة رد المتجر دون تأكيد";
+    return MESSAGES.notifications.cancelReasons.storeTimeout;
   }
   return trimmed;
 }
@@ -918,8 +945,8 @@ export function buildCustomerOrderCancelledAnnouncement(input: CustomerOrderCanc
       displayStatus: "cancelled",
       reason,
     },
-    title: `${BRAND_NAME_AR} - تم إلغاء الطلب`,
-    body: `تم إلغاء طلبك ${input.orderNumber} (الحالة: ملغي). السبب: ${reason}`,
+    title: MESSAGES.notifications.customerOrderCancelledTitle,
+    body: MESSAGES.notifications.customerOrderCancelledBody(input.orderNumber, reason),
   };
 }
 
@@ -976,7 +1003,7 @@ export async function announceStopRejection(rejection: StopRejectionAnnouncement
         stopCode: rejection.replacement.stopCode,
         slaDeadlineAt: rejection.replacement.slaDeadlineAt,
       },
-      `${BRAND_NAME_AR} - طلب بديل جديد`,
+      MESSAGES.notifications.storeReplacementStopTitle,
     );
     await notifyCustomerStoreChanged({
       customerId: rejection.order.customerId,
@@ -1037,23 +1064,17 @@ export async function notifyAdminsMasterProductDraft(
       storeName: input.storeName,
     },
     {
-      title: `${BRAND_NAME_AR} - مسودة جديدة في الكتالوج`,
-      body: `${input.storeName} أرسل مسودة: ${input.name}${
-        input.barcode ? ` (${input.barcode})` : ""
-      }`,
+      title: MESSAGES.notifications.adminMasterProductDraftTitle,
+      body: MESSAGES.notifications.adminMasterProductDraftBody(
+        input.storeName,
+        input.name,
+        input.barcode,
+      ),
     },
   );
 }
 
-const MASTER_FIELD_LABELS: Record<string, string> = {
-  name: "الاسم",
-  brand: "الماركة",
-  description: "الوصف",
-  unitType: "الوحدة",
-  imageUrl: "الصورة",
-  barcode: "الباركود",
-  categoryId: "التصنيف",
-};
+const MASTER_FIELD_LABELS: Record<string, string> = MESSAGES.notifications.masterFieldLabels;
 
 function masterFieldLabels(fields: string[]): string {
   return fields.map((field) => MASTER_FIELD_LABELS[field] ?? field).join("، ");
@@ -1076,8 +1097,11 @@ export async function notifyStoreMasterProductApproved(
   const changedFields = input.changes.map((change) => change.field);
   const body =
     changedFields.length === 0
-      ? `تم اعتماد صنفك ${input.name} في الكتالوج.`
-      : `تم اعتماد صنفك ${input.name} في الكتالوج بعد تعديل: ${masterFieldLabels(changedFields)}.`;
+      ? MESSAGES.notifications.storeMasterProductApprovedBody(input.name)
+      : MESSAGES.notifications.storeMasterProductApprovedWithChangesBody(
+          input.name,
+          masterFieldLabels(changedFields),
+        );
 
   await emitAndPushToStore(
     input.storeId,
@@ -1087,7 +1111,7 @@ export async function notifyStoreMasterProductApproved(
       name: input.name,
       changes: input.changes,
     },
-    { title: `${BRAND_NAME_AR} - تم اعتماد صنفك`, body },
+    { title: MESSAGES.notifications.storeMasterProductApprovedTitle, body },
   );
 }
 
@@ -1114,8 +1138,8 @@ export async function notifyStoreMasterProductRejected(
       reason: input.reason,
     },
     {
-      title: `${BRAND_NAME_AR} - لم يتم اعتماد صنفك`,
-      body: `لم يتم اعتماد مسودة ${input.name}. السبب: ${input.reason}`,
+      title: MESSAGES.notifications.storeMasterProductRejectedTitle,
+      body: MESSAGES.notifications.storeMasterProductRejectedBody(input.name, input.reason),
     },
   );
 }
@@ -1142,8 +1166,8 @@ export async function notifyAdminsStoreJoinRequest(
       categoryId: input.categoryId,
     },
     {
-      title: `${BRAND_NAME_AR} - طلب انضمام متجر جديد`,
-      body: `طلب انضمام متجر جديد: ${input.storeName} (${input.ownerPhone})`,
+      title: MESSAGES.notifications.adminStoreJoinRequestTitle,
+      body: MESSAGES.notifications.adminStoreJoinRequestBody(input.storeName, input.ownerPhone),
     },
   );
 }

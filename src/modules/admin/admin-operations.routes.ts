@@ -43,6 +43,7 @@ import {
   revokePendingStopPickupOtps,
 } from "../../services/order-lifecycle.service.ts";
 import { listStoreReliability } from "../../services/store-reliability.service.ts";
+import { MESSAGES } from "../../locales/ar.ts";
 import { badRequest, conflict, notFound } from "../../utils/errors.ts";
 import { orderAreaLabel } from "../../utils/order-area.ts";
 import { resetAccountPasswordToDefault, revokeActiveRefreshTokens } from "../auth/auth.service.ts";
@@ -80,7 +81,7 @@ adminOperationsRouter.post(
       .from(users)
       .where(eq(users.phone, body.ownerPhone));
     if (existing) {
-      throw conflict("Phone number is already registered", "PHONE_TAKEN");
+      throw conflict(MESSAGES.common.phoneTaken, "PHONE_TAKEN");
     }
 
     const initialPassword = body.ownerPassword ?? body.ownerPhone;
@@ -214,10 +215,10 @@ adminOperationsRouter.post(
         .where(eq(storeJoinRequests.id, requestId))
         .for("update");
       if (!joinRequest) {
-        throw notFound("Store join request not found");
+        throw notFound(MESSAGES.admin.joinRequestNotFound);
       }
       if (joinRequest.status !== STORE_JOIN_REQUEST_STATUSES.PENDING) {
-        throw conflict("هذا الطلب تمت مراجعته بالفعل", "JOIN_REQUEST_ALREADY_REVIEWED");
+        throw conflict(MESSAGES.admin.joinRequestAlreadyReviewed, "JOIN_REQUEST_ALREADY_REVIEWED");
       }
 
       const [existingUser] = await tx
@@ -225,7 +226,7 @@ adminOperationsRouter.post(
         .from(users)
         .where(eq(users.phone, joinRequest.ownerPhone));
       if (existingUser) {
-        throw conflict("رقم هاتف المالك مسجل بالفعل", "PHONE_TAKEN");
+        throw conflict(MESSAGES.common.ownerPhoneTaken, "PHONE_TAKEN");
       }
 
       const passwordHash =
@@ -336,10 +337,10 @@ adminOperationsRouter.post(
         .where(eq(storeJoinRequests.id, requestId))
         .for("update");
       if (!joinRequest) {
-        throw notFound("Store join request not found");
+        throw notFound(MESSAGES.admin.joinRequestNotFound);
       }
       if (joinRequest.status !== STORE_JOIN_REQUEST_STATUSES.PENDING) {
-        throw conflict("هذا الطلب تمت مراجعته بالفعل", "JOIN_REQUEST_ALREADY_REVIEWED");
+        throw conflict(MESSAGES.admin.joinRequestAlreadyReviewed, "JOIN_REQUEST_ALREADY_REVIEWED");
       }
 
       const [row] = await tx
@@ -391,12 +392,12 @@ adminOperationsRouter.post(
       .from(storeUsers)
       .where(eq(storeUsers.storeId, storeId));
     if (!ownerLink) {
-      throw notFound("Store owner not found");
+      throw notFound(MESSAGES.admin.storeOwnerNotFound);
     }
 
     const result = await resetAccountPasswordToDefault(ownerLink.userId, USER_ROLES.STORE_USER);
     res.json({
-      message: "Password reset to default (phone number).",
+      message: MESSAGES.admin.passwordResetToDefault,
       ...result,
     });
   },
@@ -412,7 +413,7 @@ adminOperationsRouter.post(
       USER_ROLES.SHIPPING_COMPANY,
     );
     res.json({
-      message: "Password reset to default (phone number).",
+      message: MESSAGES.admin.passwordResetToDefault,
       ...result,
     });
   },
@@ -425,7 +426,7 @@ adminOperationsRouter.post(
   async (req, res) => {
     const result = await resetAccountPasswordToDefault(Number(req.params.id), USER_ROLES.DRIVER);
     res.json({
-      message: "Password reset to default (phone number).",
+      message: MESSAGES.admin.passwordResetToDefault,
       ...result,
     });
   },
@@ -441,7 +442,7 @@ adminOperationsRouter.patch(
       .set({ ...(req.body as z.infer<typeof updateStoreAdminBody>), updatedAt: new Date() })
       .where(eq(stores.id, Number(req.params.id)))
       .returning();
-    if (!updated) throw notFound("Store not found");
+    if (!updated) throw notFound(MESSAGES.common.storeNotFound);
     res.json({ store: updated });
   },
 );
@@ -453,7 +454,7 @@ adminOperationsRouter.post(
   imageUpload.single("cover"),
   async (req, res) => {
     if (!req.file) {
-      throw badRequest("No cover image uploaded", "MISSING_FILE");
+      throw badRequest(MESSAGES.media.noCoverUploaded, "MISSING_FILE");
     }
 
     const storeId = Number(req.params.id);
@@ -461,7 +462,7 @@ adminOperationsRouter.post(
       .select({ id: stores.id, coverUrl: stores.coverUrl })
       .from(stores)
       .where(eq(stores.id, storeId));
-    if (!existing) throw notFound("Store not found");
+    if (!existing) throw notFound(MESSAGES.common.storeNotFound);
 
     const coverUrl = await saveCompressedImage(req.file.buffer, "stores");
     let updated;
@@ -494,7 +495,7 @@ adminOperationsRouter.delete(
       .select({ id: stores.id, coverUrl: stores.coverUrl })
       .from(stores)
       .where(eq(stores.id, storeId));
-    if (!existing) throw notFound("Store not found");
+    if (!existing) throw notFound(MESSAGES.common.storeNotFound);
 
     const [updated] = await db
       .update(stores)
@@ -521,7 +522,7 @@ adminOperationsRouter.patch(
       .set({ commissionBpsOverride, updatedAt: new Date() })
       .where(eq(products.id, Number(req.params.id)))
       .returning();
-    if (!updated) throw notFound("Product not found");
+    if (!updated) throw notFound(MESSAGES.common.productNotFound);
     res.json({ product: updated });
   },
 );
@@ -537,7 +538,7 @@ adminOperationsRouter.post(
       .from(users)
       .where(eq(users.phone, body.phone));
     if (existing) {
-      throw conflict("Phone number is already registered", "PHONE_TAKEN");
+      throw conflict(MESSAGES.common.phoneTaken, "PHONE_TAKEN");
     }
     // Omitted password means the phone number, same as a driver account. The flag records that at
     // write time so nothing has to compare passwords later.
@@ -721,11 +722,11 @@ adminOperationsRouter.post(
       .select()
       .from(users)
       .where(and(eq(users.id, newDriverId), eq(users.role, USER_ROLES.DRIVER), eq(users.isActive, true)));
-    if (!driver) throw badRequest("Target driver not found or inactive", "DRIVER_NOT_FOUND");
+    if (!driver) throw badRequest(MESSAGES.admin.targetDriverNotFoundOrInactive, "DRIVER_NOT_FOUND");
 
     const updated = await db.transaction(async (tx) => {
       const [order] = await tx.select().from(parentOrders).where(eq(parentOrders.id, orderId)).for("update");
-      if (!order) throw notFound("Order not found");
+      if (!order) throw notFound(MESSAGES.common.orderNotFound);
       // The admin repairs a broken assignment, he does not dispatch: a ready order with no driver
       // is the company's to take, not his to give away.
       const stops = await tx
@@ -739,7 +740,7 @@ adminOperationsRouter.post(
         stops.some((stop) => (GOODS_TAKEN_STOP_STATUSES as readonly string[]).includes(stop.status))
       ) {
         throw conflict(
-          "The driver has already taken goods from a store, so this order cannot be reassigned",
+          MESSAGES.common.goodsAlreadyPickedUpReassign,
           "GOODS_ALREADY_PICKED_UP",
         );
       }
@@ -750,7 +751,7 @@ adminOperationsRouter.post(
           PARENT_ORDER_STATUSES.IN_PICKUP,
         ].includes(order.status as typeof PARENT_ORDER_STATUSES.DRIVER_ASSIGNED)
       ) {
-        throw badRequest("Driver cannot be reassigned in this order stage", "INVALID_ORDER_STATE");
+        throw badRequest(MESSAGES.common.cannotReassignInOrderStage, "INVALID_ORDER_STATE");
       }
 
       const stopIds = stops.map((s) => s.id);
@@ -902,7 +903,7 @@ adminOperationsRouter.patch(
       })
       .where(eq(orderIssues.id, Number(req.params.id)))
       .returning();
-    if (!updated) throw notFound("Issue not found");
+    if (!updated) throw notFound(MESSAGES.admin.issueNotFound);
     res.json({ issue: updated });
   },
 );
@@ -919,7 +920,7 @@ adminOperationsRouter.patch(
       .select()
       .from(users)
       .where(and(eq(users.id, customerId), eq(users.role, USER_ROLES.CUSTOMER)));
-    if (!customer) throw notFound("Customer not found");
+    if (!customer) throw notFound(MESSAGES.admin.customerNotFound);
 
     const now = new Date();
     const [updated] = await db
@@ -965,7 +966,7 @@ adminOperationsRouter.patch(
       .set({ isCodBlocked, updatedAt: new Date() })
       .where(and(eq(users.id, Number(req.params.id)), eq(users.role, USER_ROLES.CUSTOMER)))
       .returning();
-    if (!updated) throw notFound("Customer not found");
+    if (!updated) throw notFound(MESSAGES.admin.customerNotFound);
     res.json({ customer: { id: updated.id, isCodBlocked: updated.isCodBlocked } });
   },
 );

@@ -6,6 +6,7 @@ import {
   STOP_STATUSES,
   UNIT_TYPES,
 } from "../../config/constants.ts";
+import { MESSAGES } from "../../locales/ar.ts";
 import { forbidden } from "../../utils/errors.ts";
 import {
   barcodeSchema,
@@ -25,7 +26,7 @@ import {
 
 export function getStoreId(req: Express.Request): number {
   if (!req.user?.storeId) {
-    throw forbidden("User is not assigned to any store", "NO_STORE_ASSIGNED");
+    throw forbidden(MESSAGES.store.noStoreAssigned, "NO_STORE_ASSIGNED");
   }
   return req.user.storeId;
 }
@@ -68,7 +69,7 @@ export const updateSubCategoryBody = z
       data.name !== undefined ||
       data.sortOrder !== undefined ||
       data.isActive !== undefined,
-    { message: "Nothing to update" },
+    { message: MESSAGES.common.nothingToUpdate },
   );
 
 /** Same shape and rules as the driver and shipping company password change. */
@@ -117,7 +118,7 @@ export const createProductBody = z.object({
   existingImageUrl: z
     .string()
     .trim()
-    .regex(EXISTING_PRODUCT_IMAGE_URL_RE, "Invalid existing product image URL")
+    .regex(EXISTING_PRODUCT_IMAGE_URL_RE, MESSAGES.validation.invalidExistingProductImageUrl)
     .nullable()
     .optional(),
   isAvailable: z.boolean().default(true),
@@ -144,7 +145,7 @@ export const storeIdParam = idParamSchema();
 export const stopIdParam = z.object({ stopId: positiveIntIdSchema });
 
 export const otpBody = z.object({
-  code: otpCodeSchema(4, "يجب أن يتكون الرمز من 4 أرقام"),
+  code: otpCodeSchema(4, MESSAGES.validation.otpLength(4)),
 });
 
 /**
@@ -194,5 +195,5 @@ export const storeReturnsQuerySchema = z
   })
   .refine(
     (data) => !data.from || !data.to || data.from.getTime() < data.to.getTime(),
-    { message: "'from' must be strictly before 'to'", path: ["to"] },
+    { message: MESSAGES.validation.fromBeforeTo, path: ["to"] },
   );

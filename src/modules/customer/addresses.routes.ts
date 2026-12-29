@@ -13,6 +13,7 @@ import {
   resolveDeliveryAreaByCoords,
 } from "../../services/delivery-area-resolver.service.ts";
 import { resolveServiceRegion } from "../../services/service-area.service.ts";
+import { MESSAGES } from "../../locales/ar.ts";
 import { notFound } from "../../utils/errors.ts";
 import { addressBody, addressPatchBody, customerIdParam } from "./customer.schema.ts";
 
@@ -201,7 +202,7 @@ addressesRouter.patch(
       .select()
       .from(addresses)
       .where(and(eq(addresses.id, addressId), eq(addresses.userId, req.user!.id)));
-    if (!existing) throw notFound("العنوان غير موجود");
+    if (!existing) throw notFound(MESSAGES.customer.addressNotFound);
 
     const coordsChanged = body.lat !== undefined || body.lng !== undefined;
     const nextLat = body.lat ?? existing.lat;
@@ -293,7 +294,7 @@ addressesRouter.delete(
       .delete(addresses)
       .where(and(eq(addresses.id, addressId), eq(addresses.userId, req.user!.id)))
       .returning();
-    if (deleted.length === 0) throw notFound("العنوان غير موجود");
-    res.json({ message: "تم حذف العنوان بنجاح" });
+    if (deleted.length === 0) throw notFound(MESSAGES.customer.addressNotFound);
+    res.json({ message: MESSAGES.customer.addressDeleted });
   },
 );

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { PARENT_ORDER_STATUSES, VEHICLE_TYPES } from "../../config/constants.ts";
+import { MESSAGES } from "../../locales/ar.ts";
 import {
   cairoDateSchema,
   egyptPhoneSchema,
@@ -34,7 +35,7 @@ export const updateCompanyAddressBody = z
       data.addressText !== undefined ||
       data.lat !== undefined ||
       data.lng !== undefined,
-    { message: "Nothing to update" },
+    { message: MESSAGES.common.nothingToUpdate },
   );
 
 export const createCompanyDriverBody = z.object({
@@ -62,7 +63,7 @@ export const updateCompanyDriverBody = z
       data.isActive !== undefined ||
       data.isAvailable !== undefined ||
       data.vehicleType !== undefined,
-    { message: "Nothing to update" },
+    { message: MESSAGES.common.nothingToUpdate },
   );
 
 /** Same shape and rules as the driver's password change. */
@@ -101,7 +102,7 @@ export const companyOrdersQuerySchema = pageSchema
     to: cairoDateSchema.optional(),
   })
   .refine((data) => !data.from || !data.to || data.from.getTime() < data.to.getTime(), {
-    message: "'from' must be strictly before 'to'",
+    message: MESSAGES.validation.fromBeforeTo,
     path: ["to"],
   });
 
@@ -111,7 +112,7 @@ export const companyStatsQuerySchema = z
     to: cairoDateSchema.optional(),
   })
   .refine((data) => !data.from || !data.to || data.from.getTime() < data.to.getTime(), {
-    message: "'from' must be strictly before 'to'",
+    message: MESSAGES.validation.fromBeforeTo,
     path: ["to"],
   });
 
@@ -134,7 +135,7 @@ export const createShippingCompanyBody = z
     lng: lngSchema.optional(),
   })
   .refine((data) => (data.lat === undefined) === (data.lng === undefined), {
-    message: "lat and lng must be sent together",
+    message: MESSAGES.validation.coordsPaired,
     path: ["lng"],
   });
 

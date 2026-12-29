@@ -21,6 +21,7 @@ import { validate } from "../../middlewares/validate.middleware.ts";
 import { saveCompressedImage, uploadedFileExists } from "../../services/image.service.ts";
 import { lookupBarcodeOnOpenFoodFacts } from "../../services/openfoodfacts.service.ts";
 import { notifyAdminsMasterProductDraft } from "../../services/notification.service.ts";
+import { MESSAGES } from "../../locales/ar.ts";
 import { badRequest, conflict, notFound } from "../../utils/errors.ts";
 import { normalizeDigits } from "../../utils/digits.ts";
 import {
@@ -59,7 +60,7 @@ function buildCategoryWarning(
   }
   return {
     code: "CATEGORY_MISMATCH",
-    message: "This product is not in your store category. You can still add it.",
+    message: MESSAGES.store.categoryMismatchWarning,
     masterCategoryId,
     storeCategoryId,
   };
@@ -120,7 +121,7 @@ storeCatalogRouter.get("/catalog/barcode/:barcode", async (req, res) => {
   const barcode = normalizeDigits(req.params.barcode.trim());
 
   const [store] = await db.select().from(stores).where(eq(stores.id, storeId));
-  if (!store) throw notFound("Store not found");
+  if (!store) throw notFound(MESSAGES.common.storeNotFound);
 
   const [existingStoreProduct] = await db
     .select()
@@ -158,7 +159,7 @@ storeCatalogRouter.get("/catalog/barcode/:barcode", async (req, res) => {
     res.json({
       source: "not_found",
       barcode,
-      message: "Barcode not found; proceed with custom product creation",
+      message: MESSAGES.store.barcodeNotFound,
     });
     return;
   }
@@ -171,7 +172,7 @@ storeCatalogRouter.get("/catalog/barcode/:barcode", async (req, res) => {
     res.json({
       source: "not_found",
       barcode,
-      message: "Barcode found without an Arabic product name; proceed with custom product creation",
+      message: MESSAGES.store.barcodeWithoutArabicName,
       partialMatch: {
         imageUrl: offMatch.localImageUrl,
         description: offMatch.description,
@@ -295,13 +296,13 @@ storeCatalogRouter.post("/products", validate({ body: createProductBody }), asyn
   const body = req.body as z.infer<typeof createProductBody>;
 
   const [store] = await db.select().from(stores).where(eq(stores.id, storeId));
-  if (!store) throw notFound("Store not found");
+  if (!store) throw notFound(MESSAGES.common.storeNotFound);
 
   let validatedExistingImageUrl: string | null = null;
   if (!body.masterProductId && body.existingImageUrl) {
     const exists = await uploadedFileExists(body.existingImageUrl);
     if (!exists) {
-      throw badRequest("Existing product image not found", "IMAGE_NOT_FOUND");
+      throw badRequest(MESSAGES.media.existingImageNotFound, "IMAGE_NOT_FOUND");
     }
     validatedExistingImageUrl = body.existingImageUrl;
   }
@@ -317,10 +318,10 @@ storeCatalogRouter.post("/products", validate({ body: createProductBody }), asyn
         .select()
         .from(masterProducts)
         .where(eq(masterProducts.id, body.masterProductId));
-      if (!master) throw badRequest("Master product not found", "MASTER_PRODUCT_NOT_FOUND");
+      if (!master) throw badRequest(MESSAGES.common.masterProductNotFound, "MASTER_PRODUCT_NOT_FOUND");
       if (master.status !== MASTER_PRODUCT_STATUSES.APPROVED) {
         throw conflict(
-          "This catalogue entry is not approved yet and cannot be linked",
+          MESSAGES.store.masterProductNotApproved,
           "MASTER_PRODUCT_NOT_APPROVED",
           { status: master.status },
         );
@@ -354,7 +355,7 @@ storeCatalogRouter.post("/products", validate({ body: createProductBody }), asyn
             ),
           );
         throw conflict(
-          "يوجد منتج بنفس الباركود بالفعل في متجرك",
+          MESSAGES.store.barcodeAlreadyExists,
           "PRODUCT_BARCODE_ALREADY_EXISTS",
           {
             product: stripProductCommission(existingByBarcode),
@@ -430,10 +431,10 @@ storeCatalogRouter.post(
       .select()
       .from(products)
       .where(and(eq(products.id, productId), eq(products.storeId, storeId), eq(products.isArchived, false)));
-    if (!product) throw notFound("Product not found");
+    if (!product) throw notFound(MESSAGES.common.productNotFound);
 
     const files = (req.files as Express.Multer.File[]) ?? [];
-    if (files.length === 0) throw badRequest("At least one image file is required", "NO_IMAGES");
+    if (files.length === 0) throw badRequest(MESSAGES.media.atLeastOneImageRequired, "NO_IMAGES");
 
     const urls: string[] = [];
     for (const f of files) {
@@ -461,7 +462,7 @@ storeCatalogRouter.patch(
       .select()
       .from(products)
       .where(and(eq(products.id, productId), eq(products.storeId, storeId), eq(products.isArchived, false)));
-    if (!existing) throw notFound("Product not found");
+    if (!existing) throw notFound(MESSAGES.common.productNotFound);
 
     const safeBody = existing.masterProductId !== null ? { ...body, name: undefined } : body;
     const [updated] = await db
@@ -487,7 +488,7 @@ storeCatalogRouter.patch(
       .set({ isAvailable, updatedAt: new Date() })
       .where(and(eq(products.id, productId), eq(products.storeId, storeId), eq(products.isArchived, false)))
       .returning();
-    if (!updated) throw notFound("Product not found");
+    if (!updated) throw notFound(MESSAGES.common.productNotFound);
     res.json({ product: stripProductCommission(updated) });
   },
 );
@@ -505,7 +506,7 @@ storeCatalogRouter.patch(
       .from(productVariants)
       .innerJoin(products, eq(productVariants.productId, products.id))
       .where(and(eq(productVariants.id, variantId), eq(products.storeId, storeId)));
-    if (!row) throw notFound("Variant not found");
+    if (!row) throw notFound(MESSAGES.store.variantNotFound);
 
     const [updated] = await db
       .update(productVariants)
@@ -567,7 +568,7 @@ storeCatalogRouter.post(
         and(eq(products.id, productId), eq(products.storeId, storeId), eq(products.isArchived, true)),
       )
       .returning();
-    if (!restored) throw notFound("Archived product not found", "ARCHIVED_PRODUCT_NOT_FOUND");
+    if (!restored) throw notFound(MESSAGES.store.archivedProductNotFound, "ARCHIVED_PRODUCT_NOT_FOUND");
 
     res.json({ product: stripProductCommission(restored) });
   },
@@ -585,7 +586,7 @@ storeCatalogRouter.delete("/products/:id", validate({ params: storeIdParam }), a
     .select()
     .from(products)
     .where(and(eq(products.id, productId), eq(products.storeId, storeId)));
-  if (!existing) throw notFound("Product not found");
+  if (!existing) throw notFound(MESSAGES.common.productNotFound);
 
   const [archived] = await db
     .update(products)
@@ -597,6 +598,6 @@ storeCatalogRouter.delete("/products/:id", validate({ params: storeIdParam }), a
     })
     .where(and(eq(products.id, productId), eq(products.storeId, storeId)))
     .returning();
-  if (!archived) throw notFound("Product not found");
-  res.json({ message: "Product archived", archivedAt: archived.archivedAt });
+  if (!archived) throw notFound(MESSAGES.common.productNotFound);
+  res.json({ message: MESSAGES.store.productArchived, archivedAt: archived.archivedAt });
 });

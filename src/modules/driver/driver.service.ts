@@ -31,27 +31,28 @@ import {
 import { generateNumericOtp, hashOtp } from "../../services/otp.service.ts";
 import { getOrderDeliveryFeeTotal } from "../../services/pricing.service.ts";
 import { decryptStopOtp, encryptStopOtp } from "../../services/token.service.ts";
+import { MESSAGES } from "../../locales/ar.ts";
 import { badRequest, conflict, notFound } from "../../utils/errors.ts";
 
 export async function arriveAtStop(driverId: number, stopId: number, lat: number, lng: number) {
   const result = await db.transaction(async (tx) => {
     const settings = await getPlatformSettingsRow(tx);
     const [stop] = await tx.select().from(orderStops).where(eq(orderStops.id, stopId)).for("update");
-    if (!stop) throw notFound("Order stop not found");
+    if (!stop) throw notFound(MESSAGES.common.stopNotFound);
 
     const [parent] = await tx.select().from(parentOrders).where(eq(parentOrders.id, stop.parentOrderId));
     if (!parent || parent.driverId !== driverId) {
-      throw notFound("Assigned stop not found for this driver");
+      throw notFound(MESSAGES.driver.assignedStopNotFound);
     }
     if (stop.status !== STOP_STATUSES.ACCEPTED && stop.status !== STOP_STATUSES.DRIVER_ARRIVED) {
-      throw badRequest("Stop is not ready for driver arrival", "INVALID_STOP_STATE");
+      throw badRequest(MESSAGES.driver.stopNotReadyForArrival, "INVALID_STOP_STATE");
     }
 
     const [store] = await tx.select().from(stores).where(eq(stores.id, stop.storeId));
     const distanceMeters = haversineDistanceMeters(lat, lng, store.lat, store.lng);
     if (distanceMeters > settings.geofenceHardMeters) {
       throw badRequest(
-        `You are ${distanceMeters}m away from the store (max ${settings.geofenceHardMeters}m)`,
+        MESSAGES.driver.outOfGeofence(distanceMeters, settings.geofenceHardMeters),
         "OUT_OF_GEOFENCE_HARD",
       );
     }
@@ -149,9 +150,9 @@ export async function completeOrderDelivery(driverId: number, parentOrderId: num
       .from(parentOrders)
       .where(and(eq(parentOrders.id, parentOrderId), eq(parentOrders.driverId, driverId)))
       .for("update");
-    if (!order) throw notFound("Assigned order not found");
+    if (!order) throw notFound(MESSAGES.driver.assignedOrderNotFound);
     if (order.status !== PARENT_ORDER_STATUSES.OUT_FOR_DELIVERY) {
-      throw badRequest("Order is not out for delivery yet", "INVALID_ORDER_STATE");
+      throw badRequest(MESSAGES.driver.orderNotOutForDeliveryYet, "INVALID_ORDER_STATE");
     }
 
     const [customer] = await tx.select().from(users).where(eq(users.id, order.customerId)).for("update");
@@ -255,9 +256,9 @@ export async function failOrderDelivery(
       .from(parentOrders)
       .where(and(eq(parentOrders.id, parentOrderId), eq(parentOrders.driverId, driverId)))
       .for("update");
-    if (!order) throw notFound("Assigned order not found");
+    if (!order) throw notFound(MESSAGES.driver.assignedOrderNotFound);
     if (order.status !== PARENT_ORDER_STATUSES.OUT_FOR_DELIVERY) {
-      throw badRequest("Order is not out for delivery", "INVALID_ORDER_STATE");
+      throw badRequest(MESSAGES.driver.orderNotOutForDelivery, "INVALID_ORDER_STATE");
     }
 
     const now = new Date();

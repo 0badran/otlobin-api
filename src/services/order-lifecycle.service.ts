@@ -26,6 +26,7 @@ import {
 import { getPlatformSettingsRow } from "./cart-pricing.service.ts";
 import { verifyOtpHash } from "./otp.service.ts";
 import { computeDeliveryFees, computeEstimatedDeliveryMinutes } from "./pricing.service.ts";
+import { MESSAGES } from "../locales/ar.ts";
 import { badRequest, notFound } from "../utils/errors.ts";
 
 export const DROPPED_STOP_STATUSES = new Set<string>([
@@ -86,7 +87,7 @@ export async function getCustomerOrderOrThrow(
     .where(and(eq(parentOrders.id, orderId), eq(parentOrders.customerId, customerId)));
   const [order] = options.forUpdate ? await query.for("update") : await query;
   if (!order) {
-    throw notFound("الطلب غير موجود");
+    throw notFound(MESSAGES.common.orderNotFound);
   }
   return order;
 }
@@ -363,14 +364,18 @@ export async function verifyStopOtpRecord(
     .limit(1)
     .for("update");
 
+  const otpLabel =
+    otpType === OTP_TYPES.PICKUP
+      ? MESSAGES.orders.otpLabels.pickup
+      : MESSAGES.orders.otpLabels.return;
   if (!otp) {
-    throw badRequest(`No active ${otpType} OTP for this stop`, "OTP_NOT_FOUND");
+    throw badRequest(MESSAGES.orders.stopOtpNotFound(otpLabel), "OTP_NOT_FOUND");
   }
   if (otp.expiresAt.getTime() <= now.getTime()) {
-    throw badRequest(`${otpType} OTP expired`, "OTP_EXPIRED");
+    throw badRequest(MESSAGES.orders.stopOtpExpired(otpLabel), "OTP_EXPIRED");
   }
   if (otp.attempts >= 5) {
-    throw badRequest(`${otpType} OTP locked due to too many failed attempts`, "OTP_LOCKED");
+    throw badRequest(MESSAGES.orders.stopOtpLocked(otpLabel), "OTP_LOCKED");
   }
 
   const valid = verifyOtpHash(code, `${stopId}:${otpType}`, otp.codeHash);
@@ -379,7 +384,7 @@ export async function verifyStopOtpRecord(
       .update(orderOtps)
       .set({ attempts: otp.attempts + 1 })
       .where(eq(orderOtps.id, otp.id));
-    throw badRequest(`Invalid 4-digit ${otpType} code`, "INVALID_OTP");
+    throw badRequest(MESSAGES.orders.stopOtpInvalid(otpLabel), "INVALID_OTP");
   }
 
   await tx.update(orderOtps).set({ verifiedAt: now }).where(eq(orderOtps.id, otp.id));

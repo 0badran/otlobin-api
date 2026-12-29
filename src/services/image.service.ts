@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import sharp, { type Metadata } from "sharp";
 import { env } from "../config/env.ts";
+import { MESSAGES } from "../locales/ar.ts";
 import { badRequest } from "../utils/errors.ts";
 
 export interface SaveCompressedImageOptions {
@@ -60,11 +61,11 @@ export async function saveCompressedImage(
   try {
     metadata = await sharp(buffer).metadata();
   } catch {
-    throw badRequest("ملف الصورة غير صالح أو تالف", "INVALID_IMAGE");
+    throw badRequest(MESSAGES.media.invalidImageFile, "INVALID_IMAGE");
   }
 
   if (!metadata.format || !["jpeg", "jpg", "png", "webp"].includes(metadata.format)) {
-    throw badRequest("يُسمح فقط برفع صور بصيغة JPEG أو PNG أو WebP", "UNSUPPORTED_IMAGE_FORMAT");
+    throw badRequest(MESSAGES.media.invalidImageType, "UNSUPPORTED_IMAGE_FORMAT");
   }
 
   const targetDir = path.join(env.UPLOAD_DIR, subFolder);
