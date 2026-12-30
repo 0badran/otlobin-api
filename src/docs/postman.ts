@@ -548,6 +548,7 @@ function buildPostmanUrl(
 function buildRequestBody(
   openApiPath: string,
   operation: OpenApiOperation,
+  audience: PostmanAudience,
 ): { body?: PostmanRequestItem["request"]["body"]; headers: PostmanHeader[] } {
   const content = operation.requestBody?.content;
   if (!content) {
@@ -587,6 +588,13 @@ function buildRequestBody(
         src: [],
         description: "Optional customer profile photo (max 5MB, compressed to WebP)",
       });
+    } else if (openApiPath === "/api/v1/driver/profile/photo") {
+      formdata.push({
+        key: "photo",
+        type: "file",
+        src: [],
+        description: "Driver profile photo (max 5MB, compressed to WebP)",
+      });
     }
     return {
       headers: [],
@@ -607,6 +615,26 @@ function buildRequestBody(
     (openApiPath.endsWith("/verify-pickup") || openApiPath.endsWith("/verify-return"))
   ) {
     (sampleBody as Record<string, unknown>).code = "1234";
+  }
+  if (
+    audience === "driver" &&
+    sampleBody &&
+    typeof sampleBody === "object" &&
+    !Array.isArray(sampleBody)
+  ) {
+    const obj = sampleBody as Record<string, unknown>;
+    if (openApiPath === "/api/v1/auth/staff/login") {
+      obj.phone = "{{driverPhone}}";
+      obj.password = "{{driverPassword}}";
+      obj.deviceLabel = "Samsung A55";
+    } else if (openApiPath === "/api/v1/driver/password") {
+      obj.currentPassword = "{{driverPassword}}";
+    } else if (openApiPath === "/api/v1/driver/profile") {
+      obj.name = "محمود السيد";
+      obj.birthDate = "1998-05-14";
+    } else if (openApiPath === "/api/v1/driver/orders/{parentOrderId}/fail-delivery") {
+      obj.note = "العميل رفض استلام الطلب";
+    }
   }
   return {
     headers: [{ key: "Content-Type", value: "application/json", type: "text" }],
@@ -774,8 +802,8 @@ function buildDescription(audience: PostmanAudience): string {
       "",
       ...common,
       `- Single-device: Driver accounts allow one active session at a time.`,
-      `- Privacy: Customer details remain hidden until pickup is completed.`,
-      `- Arrival: 200m soft geofence check reveals the 4-digit pickup OTP.`,
+      `- Customer info: Customer address and phone are visible immediately upon driver assignment across all active statuses (\`driver_assigned\`, \`in_pickup\`, \`out_for_delivery\`, \`returning\`).`,
+      `- Arrival: 200m soft geofence check reveals the 4-digit pickup OTP (\`arrive\`) or return OTP (\`arrive-return\`).`,
     ].join("\n");
   }
 
@@ -808,7 +836,7 @@ function normalizeMethodAndPath(
   audience: PostmanAudience,
 ): PostmanRequestItem {
   const isSecured = Array.isArray(operation.security) && operation.security.length > 0;
-  const { body, headers } = buildRequestBody(path, operation);
+  const { body, headers } = buildRequestBody(path, operation, audience);
   const url = buildPostmanUrl(path, operation.parameters ?? []);
   const request: PostmanRequestItem["request"] = {
     ...(isSecured ? {} : { auth: { type: "noauth" } }),

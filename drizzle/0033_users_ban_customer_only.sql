@@ -1,0 +1,2 @@
+ALTER TABLE "driver_profiles" ALTER COLUMN "is_available" SET DEFAULT true;--> statement-breakpoint
+ALTER TABLE "users" ADD CONSTRAINT "users_ban_customer_only" CHECK ("users"."role" = 'customer' OR ("users"."is_banned" = false AND "users"."ban_reason" IS NULL AND "users"."banned_at" IS NULL));

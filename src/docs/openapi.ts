@@ -367,7 +367,7 @@ export function buildOpenApiSpec() {
   addEndpoint("post", "/api/v1/driver/orders/{parentOrderId}/fail-delivery", "Driver", "Fail delivery, mark picked-up stops returning, add debt & 2nd-strike auto-ban (return OTP is revealed on arrive-return)", true, failDeliveryBody);
   addEndpoint("get", "/api/v1/driver/profile", "Driver", "Driver profile with photo, birthdate and derived age", true);
   addEndpoint("patch", "/api/v1/driver/profile", "Driver", "Update driver profile (name and/or birthdate; age is derived)", true, driverProfileBody);
-  addEndpoint("post", "/api/v1/driver/profile/photo", "Driver", "Upload the driver profile photo", true);
+  addEndpoint("post", "/api/v1/driver/profile/photo", "Driver", "Upload the driver profile photo", true, z.object({}), { contentType: "multipart/form-data" });
   addEndpoint("patch", "/api/v1/driver/password", "Driver", "Change the account password (does not revoke the active session)", true, driverPasswordBody);
 
   // Shipping company

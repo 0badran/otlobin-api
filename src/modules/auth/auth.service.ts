@@ -384,7 +384,6 @@ export async function loginStaffUser(input: {
   if (!user || !user.passwordHash || user.role === USER_ROLES.CUSTOMER) {
     throw unauthorized(MESSAGES.auth.invalidCredentials, "INVALID_CREDENTIALS");
   }
-  if (user.isBanned) throw forbidden(MESSAGES.common.accountBanned, "ACCOUNT_BANNED");
   if (!user.isActive) throw forbidden(MESSAGES.common.accountInactive, "ACCOUNT_INACTIVE");
 
   const valid = await bcrypt.compare(input.password, user.passwordHash);

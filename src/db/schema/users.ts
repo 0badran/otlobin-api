@@ -67,6 +67,10 @@ export const users = pgTable(
       "users_non_customer_phone_required",
       sql`${table.role} = 'customer' OR ${table.phone} IS NOT NULL`,
     ),
+    check(
+      "users_ban_customer_only",
+      sql`${table.role} = 'customer' OR (${table.isBanned} = false AND ${table.banReason} IS NULL AND ${table.bannedAt} IS NULL)`,
+    ),
   ],
 );
 

@@ -232,6 +232,13 @@
       "when": 1798390907182,
       "tag": "0032_delivery_area_coordinates",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1798588180204,
+      "tag": "0033_users_ban_customer_only",
+      "breakpoints": true
     }
   ]
 }

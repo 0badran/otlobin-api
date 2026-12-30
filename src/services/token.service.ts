@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { jwtVerify, SignJWT } from "jose";
 import { env } from "../config/env.ts";
-import { type UserRole } from "../config/constants.ts";
+import { USER_ROLES, type UserRole } from "../config/constants.ts";
 
 const accessSecret = new TextEncoder().encode(env.JWT_ACCESS_SECRET);
 const refreshSecret = new TextEncoder().encode(env.JWT_REFRESH_SECRET);
@@ -112,13 +112,13 @@ export function extractBearerToken(authHeader?: string): string | null {
 export type UserSessionStatus = "ok" | "inactive" | "banned" | "revoked";
 
 export function checkUserSessionStatus(
-  user: { isActive: boolean; isBanned: boolean; tokenVersion: number } | undefined,
+  user: { role: string; isActive: boolean; isBanned: boolean; tokenVersion: number } | undefined,
   expectedTokenVersion: number,
 ): UserSessionStatus {
   if (!user || !user.isActive) {
     return "inactive";
   }
-  if (user.isBanned) {
+  if (user.role === USER_ROLES.CUSTOMER && user.isBanned) {
     return "banned";
   }
   if (user.tokenVersion !== expectedTokenVersion) {

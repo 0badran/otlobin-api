@@ -152,7 +152,6 @@ export async function listCompanyDrivers(
       name: users.name,
       phone: users.phone,
       isActive: users.isActive,
-      isBanned: users.isBanned,
       vehicleType: driverProfiles.vehicleType,
       isAvailable: driverProfiles.isAvailable,
       currentLat: driverProfiles.currentLat,
@@ -192,7 +191,7 @@ export async function listCompanyDrivers(
     ...r,
     activeOrdersCount: countMap.get(r.id) ?? 0,
     // What the assignment picker may offer: an inactive or unavailable driver cannot be assigned.
-    isAssignable: r.isActive && r.isAvailable === true && !r.isBanned,
+    isAssignable: r.isActive && r.isAvailable === true,
   }));
   return filters.availableOnly ? withCounts.filter((driver) => driver.isAssignable) : withCounts;
 }
@@ -286,7 +285,6 @@ export async function getCompanyDriverDetail(companyId: number, driverId: number
       name: driver.name,
       phone: driver.phone,
       isActive: driver.isActive,
-      isBanned: driver.isBanned,
       createdAt: driver.createdAt,
       photoUrl: profile?.photoUrl ?? null,
       birthDate: profile?.birthDate ?? null,

@@ -298,7 +298,6 @@ export async function computeHeaderDeliveryTime(
       and(
         eq(users.role, USER_ROLES.SHIPPING_COMPANY),
         eq(users.isActive, true),
-        eq(users.isBanned, false),
         isNotNull(shippingCompanyProfiles.lat),
         isNotNull(shippingCompanyProfiles.lng),
       ),

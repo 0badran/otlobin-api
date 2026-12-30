@@ -266,7 +266,7 @@ export const driverResponses: EndpointResponsesMap = {
       },
     },
     {
-      name: "200 OK (Out For Delivery — Customer Unlocked)",
+      name: "200 OK (Out For Delivery)",
       status: 200,
       statusText: "OK",
       schema: z.object({ orders: z.array(driverActiveOrderSchema) }).strict(),
@@ -491,7 +491,7 @@ export const driverResponses: EndpointResponsesMap = {
         })
         .strict(),
       body: {
-        message: "Password changed successfully.",
+        message: "تم تغيير كلمة المرور بنجاح",
         requiresRelogin: false,
         hasDefaultPassword: false,
       },
