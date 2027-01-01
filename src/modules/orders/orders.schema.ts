@@ -27,6 +27,10 @@ export const checkoutBody = z.object({
 
 export const orderIdParam = idParamSchema();
 
+export const cancelOrderBody = z.object({
+  reason: z.string().trim().max(300).optional(),
+});
+
 export const listOrdersQuery = z.object({
   /** The id of the last order on the previous page. */
   cursor: positiveIntIdSchema.optional(),

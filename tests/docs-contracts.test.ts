@@ -171,8 +171,18 @@ describe("API docs contracts (OpenAPI + Postman Single Source of Truth)", () => 
 
     for (const [p, item] of Object.entries(fullSpec.paths ?? {})) {
       if (!item) continue;
+      const expectedPathParams = [...p.matchAll(/\{([^}]+)\}/g)].map((m) => m[1]);
       for (const method of HTTP_METHODS) {
-        const operation = (item as Record<string, { operationId?: string } | undefined>)[method];
+        const operation = (
+          item as unknown as Record<
+            string,
+            | {
+                operationId?: string;
+                parameters?: Array<{ name: string; in: string; required?: boolean }>;
+              }
+            | undefined
+          >
+        )[method];
         if (!operation) continue;
         assert.ok(
           operation.operationId && operation.operationId.length > 0,
@@ -184,8 +194,30 @@ describe("API docs contracts (OpenAPI + Postman Single Source of Truth)", () => 
           `Duplicate operationId "${operation.operationId}" on ${method.toUpperCase()} ${p}`,
         );
         seenOperationIds.add(operation.operationId);
+
+        const params = operation.parameters ?? [];
+        for (const paramName of expectedPathParams) {
+          const matchedParam = params.find(
+            (param: { name: string; in: string; required?: boolean }) =>
+              param.in === "path" && param.name === paramName,
+          );
+          assert.ok(
+            matchedParam && matchedParam.required === true,
+            `Missing required path parameter "${paramName}" on ${method.toUpperCase()} ${p}`,
+          );
+        }
       }
     }
+
+    const cancelOp = (
+      fullSpec.paths?.["/api/v1/orders/{id}/cancel"] as
+        | { post?: { requestBody?: { required?: boolean; content?: Record<string, unknown> } } }
+        | undefined
+    )?.post;
+    assert.ok(
+      cancelOp?.requestBody?.content?.["application/json"],
+      "Missing requestBody on POST /api/v1/orders/{id}/cancel",
+    );
 
     for (const audience of ALL_AUDIENCES) {
       const audienceSpec = buildAudienceOpenApiSpec(audience, fullSpec);

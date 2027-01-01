@@ -87,6 +87,7 @@ import {
 import { coordinatesQuery, reverseGeocodeQuery } from "../modules/geo/geo.schema.ts";
 import { notificationsQuery } from "../modules/notifications/notifications.schema.ts";
 import {
+  cancelOrderBody,
   checkoutBody,
   createIssueBody,
   listOrdersQuery,
@@ -244,6 +245,20 @@ export function buildOpenApiSpec() {
     return responses;
   }
 
+  function buildPathParamsSchema(routePath: string): z.ZodObject | undefined {
+    const matches = [...routePath.matchAll(/\{([^}]+)\}/g)];
+    if (matches.length === 0) return undefined;
+    const shape: Record<string, z.ZodType> = {};
+    for (const match of matches) {
+      const name = match[1];
+      shape[name] =
+        name === "barcode"
+          ? z.string().min(1)
+          : z.union([z.number().int().positive(), z.string().min(1)]);
+    }
+    return z.object(shape);
+  }
+
   function addEndpoint(
     method: HttpMethod,
     path: string,
@@ -254,12 +269,19 @@ export function buildOpenApiSpec() {
     options?: {
       querySchema?: z.ZodObject;
       contentType?: "application/json" | "multipart/form-data";
+      bodyRequired?: boolean;
     },
   ) {
     const request: {
+      params?: z.ZodObject;
       query?: z.ZodObject;
-      body?: { content: Record<string, { schema: z.ZodType }> };
+      body?: { required?: boolean; content: Record<string, { schema: z.ZodType }> };
     } = {};
+
+    const paramsSchema = buildPathParamsSchema(path);
+    if (paramsSchema) {
+      request.params = paramsSchema;
+    }
 
     if (options?.querySchema) {
       request.query = options.querySchema;
@@ -268,6 +290,7 @@ export function buildOpenApiSpec() {
     if (bodySchema) {
       const contentType = options?.contentType ?? "application/json";
       request.body = {
+        ...(options?.bodyRequired === false ? { required: false } : {}),
         content: { [contentType]: { schema: bodySchema } },
       };
     }
@@ -342,7 +365,7 @@ export function buildOpenApiSpec() {
   addEndpoint("get", "/api/v1/orders", "Orders", "List customer orders, newest first, paged by cursor, optionally filtered by active, completed, or cancelled", true, undefined, { querySchema: listOrdersQuery });
   addEndpoint("get", "/api/v1/orders/{id}", "Orders", "Get customer order details with stops and items", true);
   addEndpoint("get", "/api/v1/orders/{id}/tracking", "Orders", "Track an order: display status, timeline, live road distance & ETA range (stores range while preparing, driver-to-customer after assignment), and driver phone for direct call only (hidden once ended)", true);
-  addEndpoint("post", "/api/v1/orders/{id}/cancel", "Orders", "Cancel whole order (allowed only while awaiting store confirmation, before any store accepts)", true);
+  addEndpoint("post", "/api/v1/orders/{id}/cancel", "Orders", "Cancel whole order (allowed only while awaiting store confirmation, before any store accepts)", true, cancelOrderBody, { bodyRequired: false });
   addEndpoint("post", "/api/v1/orders/{id}/confirm-receipt", "Orders", "Customer confirms the delivered order reached him", true);
   addEndpoint("post", "/api/v1/orders/{id}/reorder", "Orders", "Put a past order's items back in the cart, reporting what was added and what was skipped and why", true);
   addEndpoint("post", "/api/v1/orders/{id}/rate", "Orders", "Rate store(s) and driver after delivery", true, rateOrderBody);
