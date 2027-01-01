@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { buildOpenApiSpec } from "../src/docs/openapi.ts";
+import { resolveResponseExample } from "../src/docs/example-generator.ts";
+import { buildAudienceOpenApiSpec, buildOpenApiSpec } from "../src/docs/openapi.ts";
 import { buildPostmanCollection, type PostmanAudience } from "../src/docs/postman.ts";
 import { ENDPOINT_RESPONSES } from "../src/docs/responses/index.ts";
 
@@ -17,9 +18,9 @@ const ALL_AUDIENCES: readonly PostmanAudience[] = [
 const HTTP_METHODS = ["get", "post", "put", "patch", "delete"] as const;
 
 const MODULE_MOUNT_PREFIXES: Array<{ file: string; prefix: string }> = [
+  { file: "src/modules/system/app-settings.routes.ts", prefix: "/api/v1" },
   { file: "src/modules/auth/auth.routes.ts", prefix: "/api/v1/auth" },
   { file: "src/modules/customer/addresses.routes.ts", prefix: "/api/v1/customer" },
-  { file: "src/modules/customer/app-settings.routes.ts", prefix: "/api/v1/customer" },
   { file: "src/modules/customer/catalog.routes.ts", prefix: "/api/v1/customer" },
   { file: "src/modules/customer/issues.routes.ts", prefix: "/api/v1/customer" },
   { file: "src/modules/customer/profile.routes.ts", prefix: "/api/v1/customer" },
@@ -153,11 +154,51 @@ describe("API docs contracts (OpenAPI + Postman Single Source of Truth)", () => 
       const variants = ENDPOINT_RESPONSES[key];
       assert.ok(variants && variants.length > 0, `Missing ENDPOINT_RESPONSES entry for ${key}`);
       for (const variant of variants) {
-        const parsed = variant.schema.safeParse(variant.body);
+        const resolvedBody = resolveResponseExample(variant);
+        const parsed = variant.schema.safeParse(resolvedBody);
         assert.equal(
           parsed.success,
           true,
           `Schema mismatch for ${key} [${variant.name}]: ${parsed.success ? "" : JSON.stringify(parsed.error.issues)}`,
+        );
+      }
+    }
+  });
+
+  it("assigns unique operationIds and builds isolated per-audience OpenAPI specs", () => {
+    const fullSpec = buildOpenApiSpec();
+    const seenOperationIds = new Set<string>();
+
+    for (const [p, item] of Object.entries(fullSpec.paths ?? {})) {
+      if (!item) continue;
+      for (const method of HTTP_METHODS) {
+        const operation = (item as Record<string, { operationId?: string } | undefined>)[method];
+        if (!operation) continue;
+        assert.ok(
+          operation.operationId && operation.operationId.length > 0,
+          `Missing operationId on ${method.toUpperCase()} ${p}`,
+        );
+        assert.equal(
+          seenOperationIds.has(operation.operationId),
+          false,
+          `Duplicate operationId "${operation.operationId}" on ${method.toUpperCase()} ${p}`,
+        );
+        seenOperationIds.add(operation.operationId);
+      }
+    }
+
+    for (const audience of ALL_AUDIENCES) {
+      const audienceSpec = buildAudienceOpenApiSpec(audience, fullSpec);
+      assert.equal(audienceSpec.openapi, "3.0.3");
+      const paths = Object.keys(audienceSpec.paths ?? {});
+      assert.ok(paths.includes("/health"), `${audience} spec missing /health`);
+      assert.ok(paths.includes("/api/v1/app-settings"), `${audience} spec missing /api/v1/app-settings`);
+
+      if (audience === "customer" || audience === "store" || audience === "driver" || audience === "shipping-company") {
+        assert.equal(
+          paths.some((p) => p.startsWith("/api/v1/admin/")),
+          false,
+          `Admin route leaked into ${audience} OpenAPI spec`,
         );
       }
     }
@@ -169,7 +210,7 @@ describe("API docs contracts (OpenAPI + Postman Single Source of Truth)", () => 
 
     for (const [key, variants] of Object.entries(ENDPOINT_RESPONSES)) {
       for (const variant of variants) {
-        const serialized = JSON.stringify(variant.body);
+        const serialized = JSON.stringify(resolveResponseExample(variant));
         assert.equal(
           realJwtPattern.test(serialized),
           false,

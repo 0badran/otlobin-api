@@ -90,81 +90,6 @@ export const customerCartResponseSchema = z
   })
   .strict();
 
-export const SAMPLE_CART_BODY = {
-  cart: {
-    cartId: 7,
-    stores: [
-      {
-        storeId: 1,
-        storeName: "سوبر ماركت البركة",
-        categoryId: 1,
-        isCurrentlyOpen: true,
-        hasUnavailableItems: false,
-        subtotalPiasters: 9000,
-        items: [
-          {
-            cartItemId: 15,
-            productId: 10,
-            variantId: 20,
-            masterProductId: 5,
-            barcode: "6221000000001",
-            productName: "لبن جهينة كامل الدسم 1 لتر",
-            variantLabel: "عبوة 1 لتر",
-            variantCount: 2,
-            unitType: "pack",
-            quantity: 2,
-            notes: null,
-            unitPricePiasters: 5000,
-            finalUnitPricePiasters: 4500,
-            totalPricePiasters: 9000,
-            isAvailable: true,
-            unavailableReason: null,
-            unavailableMessage: null,
-            imageUrl: "/uploads/products/milk-1l.webp",
-          },
-        ],
-      },
-    ],
-    hasUnavailableItems: false,
-    stopsCount: 1,
-    subtotalPiasters: 9000,
-    deliveryFeeBreakdown: {
-      areaId: 1,
-      areaName: "مدينة نبروه",
-      zoneId: 1,
-      zoneName: "مدينة نبروه",
-      areaMatchType: "direct",
-      areaDistanceMeters: 12,
-      baseDeliveryFeePiasters: 1500,
-      extraStopsFeePiasters: 0,
-      totalDeliveryFeePiasters: 1500,
-    },
-    deliveryCoverageError: null,
-    appliedDebtPiasters: 0,
-    totalCustomerDuePiasters: 10500,
-    estimatedMinutes: 25,
-    minOrderCheck: { enabled: true, minAmountPiasters: 5000, satisfied: true },
-    maxOrderCheck: { enabled: false, maxAmountPiasters: null, satisfied: true },
-  },
-};
-
-const EMPTY_CART_BODY = {
-  cart: {
-    cartId: 7,
-    stores: [],
-    hasUnavailableItems: false,
-    stopsCount: 0,
-    subtotalPiasters: 0,
-    deliveryFeeBreakdown: null,
-    deliveryCoverageError: null,
-    appliedDebtPiasters: 0,
-    totalCustomerDuePiasters: 0,
-    estimatedMinutes: 25,
-    minOrderCheck: { enabled: true, minAmountPiasters: 5000, satisfied: false },
-    maxOrderCheck: { enabled: false, maxAmountPiasters: null, satisfied: true },
-  },
-};
-
 export const cartResponses: EndpointResponsesMap = {
   "GET /api/v1/cart": [
     {
@@ -172,7 +97,6 @@ export const cartResponses: EndpointResponsesMap = {
       status: 200,
       statusText: "OK",
       schema: customerCartResponseSchema,
-      body: SAMPLE_CART_BODY,
     },
   ],
   "POST /api/v1/cart/items": [
@@ -181,7 +105,6 @@ export const cartResponses: EndpointResponsesMap = {
       status: 200,
       statusText: "OK",
       schema: customerCartResponseSchema,
-      body: SAMPLE_CART_BODY,
     },
   ],
   "PATCH /api/v1/cart/items/{itemId}": [
@@ -190,7 +113,6 @@ export const cartResponses: EndpointResponsesMap = {
       status: 200,
       statusText: "OK",
       schema: customerCartResponseSchema,
-      body: SAMPLE_CART_BODY,
     },
   ],
   "DELETE /api/v1/cart/items/{itemId}": [
@@ -199,7 +121,6 @@ export const cartResponses: EndpointResponsesMap = {
       status: 200,
       statusText: "OK",
       schema: customerCartResponseSchema,
-      body: EMPTY_CART_BODY,
     },
   ],
   "DELETE /api/v1/cart": [
@@ -208,7 +129,6 @@ export const cartResponses: EndpointResponsesMap = {
       status: 200,
       statusText: "OK",
       schema: customerCartResponseSchema,
-      body: EMPTY_CART_BODY,
     },
   ],
 };

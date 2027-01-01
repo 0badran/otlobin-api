@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { ORDER_NUMBER_PREFIX } from "../config/constants.ts";
 
 /**
- * Generates a short human-readable parent order code like OI-482910.
+ * Generates a short human-readable parent order code like EZ-482910.
  */
 export function generateOrderNumber(): string {
   const num = crypto.randomInt(100000, 999999);
@@ -10,7 +10,7 @@ export function generateOrderNumber(): string {
 }
 
 /**
- * Formats a stop code under a parent order like OI-482910-1.
+ * Formats a stop code under a parent order like EZ-482910-1.
  */
 export function formatStopCode(orderNumber: string, stopIndex: number): string {
   return `${orderNumber}-${stopIndex}`;

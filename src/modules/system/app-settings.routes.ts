@@ -1,17 +1,21 @@
 import { Router } from "express";
 import { z } from "zod";
+import { BRAND_NAME, BRAND_NAME_AR } from "../../config/constants.ts";
+import { env } from "../../config/env.ts";
+import { appSettingsSchema } from "../../docs/responses/system-geo.responses.ts";
 import { validate } from "../../middlewares/validate.middleware.ts";
 import { getPlatformSettingsRow } from "../../services/cart-pricing.service.ts";
 import { computeHeaderDeliveryTime } from "../../services/routing.service.ts";
-import { optionalCoordsQuery } from "./customer.schema.ts";
+import { sendTypedJson } from "../../utils/typed-response.ts";
+import { optionalCoordsQuery } from "../../utils/validation.ts";
 
 export const appSettingsRouter = Router();
 
 /**
- * What the customer app needs before anyone signs in: how to reach support, the terms, and the
- * minimum order it has to warn about. Written field by field on purpose. The settings row also holds
- * the platform's own configuration, commission and the delivery-side timings, and none of that
- * belongs to a customer or to a page anyone can open.
+ * Public app settings shared across all apps and roles before sign-in: brand names, support
+ * contacts, terms link, minimum order, and delivery time settings. Written field by field on
+ * purpose so internal platform configuration (commission, admin alert emails, operational
+ * thresholds) is never exposed publicly.
  */
 appSettingsRouter.get(
   "/app-settings",
@@ -19,14 +23,16 @@ appSettingsRouter.get(
   async (req, res) => {
     const query = req.validatedQuery as z.infer<typeof optionalCoordsQuery>;
     const settings = await getPlatformSettingsRow();
-    const customerCoords =
+    const coords =
       query.lat !== undefined && query.lng !== undefined ? { lat: query.lat, lng: query.lng } : null;
-    const deliveryTime = await computeHeaderDeliveryTime(customerCoords, settings);
+    const deliveryTime = await computeHeaderDeliveryTime(coords, settings);
 
-    res.json({
+    sendTypedJson(res, appSettingsSchema, {
+      brandName: BRAND_NAME,
+      brandNameAr: BRAND_NAME_AR,
       supportPhone: settings.supportPhone,
       supportWhatsapp: settings.supportWhatsapp,
-      supportEmail: settings.supportEmail,
+      supportEmail: settings.supportEmail ?? (env.SUPPORT_EMAIL || null),
       termsUrl: settings.termsUrl,
       minOrderEnabled: settings.minOrderEnabled,
       minOrderAmountPiasters: settings.minOrderAmountPiasters,

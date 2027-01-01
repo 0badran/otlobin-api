@@ -4,7 +4,6 @@ import { alias } from "drizzle-orm/pg-core";
 import { Router } from "express";
 import { z } from "zod";
 import {
-  BRAND_NAME_AR,
   GOODS_TAKEN_STOP_STATUSES,
   PARENT_ORDER_STATUSES,
   STOP_CANCEL_REASONS,
@@ -998,8 +997,8 @@ adminOperationsRouter.post(
         reason: effectiveReason,
       },
       {
-        title: `${BRAND_NAME_AR} - إلغاء محطة طارئ`,
-        body: `تم إلغاء المحطة ${stopCode} من قِبل الإدارة: ${effectiveReason}`,
+        title: MESSAGES.notifications.storeAdminEmergencyCancelTitle,
+        body: MESSAGES.notifications.storeAdminEmergencyCancelBody(stopCode, effectiveReason),
       },
     );
 

@@ -16,6 +16,10 @@ import { getPlatformSettingsRow } from "./cart-pricing.service.ts";
 
 export type EmailOtpPurpose = "auth" | "register" | "email_change";
 
+export type EmailChannel = "otp" | "info";
+
+export const EMAIL_HTTP_TIMEOUT_MS = 10_000;
+
 export const SMTP_TIMEOUTS_MS = {
   connectionTimeout: 5_000,
   greetingTimeout: 5_000,
@@ -23,10 +27,70 @@ export const SMTP_TIMEOUTS_MS = {
   dnsTimeout: 5_000,
 } as const;
 
+export interface EmailProviderConfig {
+  EMAIL_PROVIDER: "resend" | "smtp";
+  RESEND_API_KEY: string;
+  OTP_FROM_EMAIL: string;
+  SUPPORT_EMAIL: string;
+  SMTP_HOST: string;
+  SMTP_PORT: number;
+  SMTP_SECURE: boolean | undefined;
+  SMTP_USER: string;
+  SMTP_PASSWORD: string;
+}
+
+export interface EmailMessage {
+  from: string;
+  to: string | string[];
+  replyTo?: string;
+  subject: string;
+  text: string;
+  html: string;
+}
+
 let cachedTransporter: Transporter | null = null;
 
-function isEmailSenderConfigured(): boolean {
-  return Boolean(env.SMTP_HOST && env.EMAIL_FROM);
+/**
+ * Resolves whether SMTP should use implicit TLS.
+ * When `SMTP_SECURE` is omitted, port 465 defaults to `true` and all other ports to `false`.
+ */
+export function resolveSmtpSecure(
+  config: Pick<EmailProviderConfig, "SMTP_SECURE" | "SMTP_PORT"> = env,
+): boolean {
+  return config.SMTP_SECURE ?? config.SMTP_PORT === 465;
+}
+
+/**
+ * Resolves the sender `From` header per channel:
+ * - `otp` uses `OTP_FROM_EMAIL`
+ * - `info` uses `SUPPORT_EMAIL` formatted as `EngZz <email>` (or verbatim if it already includes `<`)
+ */
+export function resolveFromAddress(
+  channel: EmailChannel,
+  config: Pick<EmailProviderConfig, "OTP_FROM_EMAIL" | "SUPPORT_EMAIL"> = env,
+): string {
+  if (channel === "otp") {
+    return config.OTP_FROM_EMAIL.trim();
+  }
+  const support = config.SUPPORT_EMAIL.trim();
+  if (!support) {
+    return "";
+  }
+  return support.includes("<") ? support : `${BRAND_NAME} <${support}>`;
+}
+
+export function isEmailSenderConfigured(
+  channel: EmailChannel,
+  config: EmailProviderConfig = env,
+): boolean {
+  const from = resolveFromAddress(channel, config);
+  if (!from) {
+    return false;
+  }
+  if (config.EMAIL_PROVIDER === "resend") {
+    return Boolean(config.RESEND_API_KEY.trim());
+  }
+  return Boolean(config.SMTP_HOST.trim());
 }
 
 function getTransporter(): Transporter {
@@ -34,13 +98,13 @@ function getTransporter(): Transporter {
     cachedTransporter = nodemailer.createTransport({
       host: env.SMTP_HOST,
       port: env.SMTP_PORT,
-      secure: env.SMTP_SECURE,
+      secure: resolveSmtpSecure(env),
       ...SMTP_TIMEOUTS_MS,
-      ...(env.SMTP_USER && env.SMTP_PASS
+      ...(env.SMTP_USER && env.SMTP_PASSWORD
         ? {
             auth: {
               user: env.SMTP_USER,
-              pass: env.SMTP_PASS,
+              pass: env.SMTP_PASSWORD,
             },
           }
         : {}),
@@ -49,26 +113,122 @@ function getTransporter(): Transporter {
   return cachedTransporter;
 }
 
+export interface ResendApiDeps {
+  apiKey?: string;
+  fetchImpl?: typeof fetch;
+  timeoutMs?: number;
+}
+
+/**
+ * Sends an email via Resend's HTTPS REST API using the built-in `fetch`.
+ * Throws a descriptive error on non-2xx responses without leaking the API key.
+ */
+export async function sendViaResendApi(
+  mail: EmailMessage,
+  deps?: ResendApiDeps,
+): Promise<unknown> {
+  const apiKey = (deps?.apiKey ?? env.RESEND_API_KEY).trim();
+  if (!apiKey) {
+    throw new Error("Resend API key is not configured");
+  }
+
+  const fetchImpl = deps?.fetchImpl ?? fetch;
+  const timeoutMs = deps?.timeoutMs ?? EMAIL_HTTP_TIMEOUT_MS;
+  const to = Array.isArray(mail.to) ? mail.to : [mail.to];
+
+  const payload: Record<string, unknown> = {
+    from: mail.from,
+    to,
+    subject: mail.subject,
+    text: mail.text,
+    html: mail.html,
+  };
+  if (mail.replyTo) {
+    payload.reply_to = mail.replyTo;
+  }
+
+  const response = await fetchImpl("https://api.resend.com/emails", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+
+  if (!response.ok) {
+    let detail = "";
+    try {
+      const text = await response.text();
+      if (text) {
+        try {
+          const parsed = JSON.parse(text) as { message?: unknown; name?: unknown };
+          const msg = typeof parsed.message === "string" ? parsed.message : "";
+          const name = typeof parsed.name === "string" ? parsed.name : "";
+          detail = msg || name || text.slice(0, 200);
+        } catch {
+          detail = text.slice(0, 200);
+        }
+      }
+    } catch {
+      detail = "";
+    }
+    const sanitized = detail.replaceAll(apiKey, "[REDACTED]");
+    throw new Error(
+      sanitized
+        ? `Resend API error (${response.status}): ${sanitized}`
+        : `Resend API error (${response.status})`,
+    );
+  }
+
+  try {
+    return await response.json();
+  } catch {
+    return undefined;
+  }
+}
+
+export interface DispatchEmailDeps {
+  provider?: EmailProviderConfig["EMAIL_PROVIDER"];
+  sendResend?: (mail: EmailMessage) => Promise<unknown>;
+  sendSmtp?: (mail: EmailMessage) => Promise<unknown>;
+}
+
+/**
+ * Dispatches an email through the configured provider (`resend` HTTPS API or `smtp`).
+ */
+export async function dispatchEmail(
+  mail: EmailMessage,
+  deps?: DispatchEmailDeps,
+): Promise<unknown> {
+  const provider = deps?.provider ?? env.EMAIL_PROVIDER;
+  if (provider === "resend") {
+    return deps?.sendResend ? deps.sendResend(mail) : sendViaResendApi(mail);
+  }
+  return deps?.sendSmtp ? deps.sendSmtp(mail) : getTransporter().sendMail(mail);
+}
+
 function buildOtpEmailContent(code: string, purpose: EmailOtpPurpose) {
   let subject: string;
   let heading: string;
   let description: string;
 
   if (purpose === "email_change") {
-    subject = `رمز تأكيد تغيير البريد الإلكتروني - ${BRAND_NAME}`;
-    heading = "تأكيد البريد الإلكتروني الجديد";
-    description = "استخدم الرمز التالي لتأكيد تغيير البريد الإلكتروني لحسابك:";
+    subject = `كود تأكيد تغيير الإيميل - ${BRAND_NAME}`;
+    heading = "تأكيد الإيميل الجديد";
+    description = "استخدم الكود ده عشان تأكد تغيير الإيميل بتاع حسابك:";
   } else if (purpose === "register") {
-    subject = `رمز تأكيد البريد الإلكتروني - ${BRAND_NAME}`;
-    heading = "تأكيد البريد الإلكتروني";
-    description = "استخدم الرمز التالي لتأكيد بريدك الإلكتروني ومتابعة إنشاء حسابك:";
+    subject = `كود تأكيد الإيميل - ${BRAND_NAME}`;
+    heading = "تأكيد الإيميل";
+    description = "استخدم الكود ده عشان تأكد إيميلك وتكمل إنشاء حسابك:";
   } else {
-    subject = `رمز تسجيل الدخول - ${BRAND_NAME}`;
-    heading = "تسجيل الدخول إلى حسابك";
-    description = "استخدم الرمز التالي لإتمام تسجيل الدخول إلى حسابك:";
+    subject = `كود تسجيل الدخول - ${BRAND_NAME}`;
+    heading = "تسجيل الدخول لحسابك";
+    description = "استخدم الكود ده عشان تكمل تسجيل الدخول لحسابك:";
   }
 
-  const text = `${heading}\n${description}\n\n${code}\n\nالرمز صالح لمدة 5 دقائق. إذا لم تطلب هذا الرمز، يمكنك تجاهل هذه الرسالة.`;
+  const text = `${heading}\n${description}\n\n${code}\n\nالكود شغال لمدة 5 دقايق بس. لو مش إنت اللي طلبت الكود ده، عادي تجاهل الرسالة.`;
 
   const html = `<!doctype html>
 <html lang="ar" dir="rtl">
@@ -80,7 +240,7 @@ function buildOtpEmailContent(code: string, purpose: EmailOtpPurpose) {
         ${code}
       </div>
       <p style="margin: 20px 0 0; font-size: 13px; color: #6b7280;">
-        الرمز صالح لمدة 5 دقائق فقط. إذا لم تطلب هذا الرمز، يمكنك تجاهل هذه الرسالة بأمان.
+        الكود شغال لمدة 5 دقايق بس. لو مش إنت اللي طلبت الكود ده، عادي تجاهل الرسالة.
       </p>
     </div>
   </body>
@@ -90,31 +250,32 @@ function buildOtpEmailContent(code: string, purpose: EmailOtpPurpose) {
 }
 
 /**
- * Sends a 6-digit OTP via SMTP (nodemailer). In development without SMTP env keys it logs the code
- * clearly so local flows keep working; in production it fails loudly with 503 EMAIL_NOT_CONFIGURED.
+ * Sends a 6-digit OTP via the configured email provider (`resend` or `smtp`) on the `otp` channel.
+ * In development without email env keys it logs the code clearly so local flows keep working;
+ * in production it fails loudly with 503 EMAIL_NOT_CONFIGURED.
  */
 export async function sendEmailOtp(
   email: string,
   code: string,
   purpose: EmailOtpPurpose = "auth",
 ): Promise<void> {
-  if (!isEmailSenderConfigured()) {
+  if (!isEmailSenderConfigured("otp")) {
     if (env.NODE_ENV === "production") {
       throw serviceUnavailable(MESSAGES.auth.emailNotConfigured, "EMAIL_NOT_CONFIGURED");
     }
     logger.warn(
-      { email, code, purpose, brand: BRAND_NAME },
-      "[Email OTP Adapter] SMTP is not configured; logging OTP in development mode",
+      { email, code, purpose, provider: env.EMAIL_PROVIDER, brand: BRAND_NAME },
+      "[Email OTP Adapter] Email provider is not configured; logging OTP in development mode",
     );
     return;
   }
 
-  const transporter = getTransporter();
   const { subject, text, html } = buildOtpEmailContent(code, purpose);
 
-  await transporter.sendMail({
-    from: env.EMAIL_FROM,
+  await dispatchEmail({
+    from: resolveFromAddress("otp"),
     to: email,
+    replyTo: env.SUPPORT_EMAIL || undefined,
     subject,
     text,
     html,
@@ -151,23 +312,23 @@ function buildStoreJoinDecisionEmailContent(input: StoreJoinDecisionEmailInput) 
   if (input.decision === "approved") {
     const safePhone = escapeHtml(input.ownerPhone);
     const passwordNote = input.hasDefaultPassword
-      ? "كلمة المرور المبدئية هي رقم هاتف المالك نفسها، ويُنصح بتغييرها فور تسجيل الدخول."
-      : "يمكنك تسجيل الدخول باستخدام كلمة المرور التي اخترتها عند تقديم الطلب.";
+      ? "كلمة السر المبدئية هي رقم موبايل صاحب المحل نفسه، والأحسن تغيّرها أول ما تسجل دخول."
+      : "تقدر تسجل دخول بكلمة السر اللي اخترتها وإنت بتقدم الطلب.";
 
-    const subject = `تم قبول طلب انضمام متجرك - ${BRAND_NAME}`;
-    const heading = "مبروك! تم قبول متجرك في أطلب إن";
-    const description = `تمت الموافقة على طلب انضمام متجر «${input.storeName}» ويمكنك الآن تسجيل الدخول إلى لوحة تحكم المتجر.`;
-    const text = `${heading}\n${description}\n\nرقم هاتف الدخول: ${input.ownerPhone}\n${passwordNote}`;
+    const subject = `مبروك! طلب انضمام محلك اتقبل - ${BRAND_NAME}`;
+    const heading = `مبروك! محلك اتقبل في ${BRAND_NAME_AR}`;
+    const description = `وافقنا على طلب انضمام محل «${input.storeName}» وتقدر دلوقتي تسجل دخول على لوحة تحكم المحل.`;
+    const text = `${heading}\n${description}\n\nرقم موبايل الدخول: ${input.ownerPhone}\n${passwordNote}`;
     const html = `<!doctype html>
 <html lang="ar" dir="rtl">
   <body style="font-family: Arial, sans-serif; direction: rtl; text-align: right; background: #f7f7f7; padding: 24px;">
     <div style="max-width: 520px; margin: 0 auto; background: #ffffff; border-radius: 12px; padding: 28px; border: 1px solid #e5e7eb;">
       <h2 style="margin: 0 0 12px; color: #111827;">${heading}</h2>
       <p style="margin: 0 0 16px; color: #374151; line-height: 1.7;">
-        تمت الموافقة على طلب انضمام متجر <strong>${safeStoreName}</strong> ويمكنك الآن تسجيل الدخول إلى لوحة تحكم المتجر.
+        وافقنا على طلب انضمام محل <strong>${safeStoreName}</strong> وتقدر دلوقتي تسجل دخول على لوحة تحكم المحل.
       </p>
       <div style="background: #f3f4f6; border-radius: 8px; padding: 14px 16px; margin: 0 0 16px; color: #111827; line-height: 1.8;">
-        <div><strong>رقم هاتف الدخول:</strong> <span dir="ltr">${safePhone}</span></div>
+        <div><strong>رقم موبايل الدخول:</strong> <span dir="ltr">${safePhone}</span></div>
         <div>${escapeHtml(passwordNote)}</div>
       </div>
       <p style="margin: 0; font-size: 13px; color: #6b7280;">مع تحيات فريق ${escapeHtml(BRAND_NAME)}</p>
@@ -179,22 +340,22 @@ function buildStoreJoinDecisionEmailContent(input: StoreJoinDecisionEmailInput) 
   }
 
   const safeReason = escapeHtml(input.reason);
-  const subject = `تحديث بخصوص طلب انضمام متجرك - ${BRAND_NAME}`;
-  const heading = "تعذر قبول طلب انضمام متجرك حالياً";
-  const description = `نأسف لإبلاغك بأنه تعذر قبول طلب انضمام متجر «${input.storeName}» في الوقت الحالي.`;
-  const text = `${heading}\n${description}\n\nالسبب: ${input.reason}\n\nيمكنك تعديل البيانات وإعادة التقديم لاحقاً.`;
+  const subject = `تحديث بخصوص طلب انضمام محلك - ${BRAND_NAME}`;
+  const heading = "معرفناش نقبل طلب انضمام محلك دلوقتي";
+  const description = `للأسف معرفناش نقبل طلب انضمام محل «${input.storeName}» في الوقت الحالي.`;
+  const text = `${heading}\n${description}\n\nالسبب: ${input.reason}\n\nتقدر تعدّل البيانات وتقدّم تاني بعدين.`;
   const html = `<!doctype html>
 <html lang="ar" dir="rtl">
   <body style="font-family: Arial, sans-serif; direction: rtl; text-align: right; background: #f7f7f7; padding: 24px;">
     <div style="max-width: 520px; margin: 0 auto; background: #ffffff; border-radius: 12px; padding: 28px; border: 1px solid #e5e7eb;">
       <h2 style="margin: 0 0 12px; color: #111827;">${heading}</h2>
       <p style="margin: 0 0 16px; color: #374151; line-height: 1.7;">
-        نأسف لإبلاغك بأنه تعذر قبول طلب انضمام متجر <strong>${safeStoreName}</strong> في الوقت الحالي.
+        للأسف معرفناش نقبل طلب انضمام محل <strong>${safeStoreName}</strong> في الوقت الحالي.
       </p>
       <div style="background: #fef2f2; border: 1px solid #fecaca; border-radius: 8px; padding: 14px 16px; margin: 0 0 16px; color: #991b1b; line-height: 1.7;">
         <strong>السبب:</strong> ${safeReason}
       </div>
-      <p style="margin: 0; font-size: 13px; color: #6b7280;">يمكنك إعادة تقديم الطلب لاحقاً بعد استيفاء الملاحظات أعلاه. مع تحيات فريق ${escapeHtml(BRAND_NAME)}</p>
+      <p style="margin: 0; font-size: 13px; color: #6b7280;">تقدر تعدّل الملاحظات وتقدّم الطلب تاني بعدين. مع تحيات فريق ${escapeHtml(BRAND_NAME)}</p>
     </div>
   </body>
 </html>`;
@@ -204,25 +365,32 @@ function buildStoreJoinDecisionEmailContent(input: StoreJoinDecisionEmailInput) 
 
 /**
  * Best-effort notification email for store join request decisions (approved / rejected).
- * Never throws so missing SMTP settings or transient provider failures do not roll back admin decisions.
+ * Sent on the `info` channel (`SUPPORT_EMAIL`). Never throws so missing email settings
+ * or transient provider failures do not roll back admin decisions.
  */
 export async function sendStoreJoinDecisionEmail(
   input: StoreJoinDecisionEmailInput,
 ): Promise<boolean> {
-  if (!isEmailSenderConfigured()) {
+  if (!isEmailSenderConfigured("info")) {
     logger.warn(
-      { email: input.email, decision: input.decision, storeName: input.storeName, brand: BRAND_NAME },
-      "[Store Join Email Adapter] SMTP is not configured; decision email skipped",
+      {
+        email: input.email,
+        decision: input.decision,
+        storeName: input.storeName,
+        provider: env.EMAIL_PROVIDER,
+        brand: BRAND_NAME,
+      },
+      "[Store Join Email Adapter] Email provider is not configured; decision email skipped",
     );
     return false;
   }
 
   try {
-    const transporter = getTransporter();
     const { subject, text, html } = buildStoreJoinDecisionEmailContent(input);
-    await transporter.sendMail({
-      from: env.EMAIL_FROM,
+    await dispatchEmail({
+      from: resolveFromAddress("info"),
       to: input.email,
+      replyTo: env.SUPPORT_EMAIL || undefined,
       subject,
       text,
       html,
@@ -342,18 +510,18 @@ const PRIORITY_STYLES: Record<AlertPriority, { label: string; bg: string; color:
 };
 
 const ISSUE_TYPE_LABELS: Record<string, string> = {
-  [ORDER_ISSUE_TYPES.MISSING_ITEM]: "صنف مفقود",
+  [ORDER_ISSUE_TYPES.MISSING_ITEM]: "صنف ناقص",
   [ORDER_ISSUE_TYPES.DAMAGED]: "منتج تالف",
   [ORDER_ISSUE_TYPES.EXPIRED]: "منتهي الصلاحية",
-  [ORDER_ISSUE_TYPES.WRONG_ITEM]: "صنف خاطئ",
+  [ORDER_ISSUE_TYPES.WRONG_ITEM]: "صنف غلط",
 };
 
 const DELIVERY_FAILURE_LABELS: Record<string, string> = {
-  [DELIVERY_FAILURE_REASONS.CUSTOMER_REFUSED]: "رفض العميل استلام الطلب",
-  [DELIVERY_FAILURE_REASONS.CUSTOMER_NO_ANSWER]: "تعذر الوصول إلى العميل",
-  [DELIVERY_FAILURE_REASONS.DRIVER_ISSUE]: "مشكلة لدى المندوب",
-  [DELIVERY_FAILURE_REASONS.STORE_ISSUE]: "مشكلة لدى المتجر",
-  [DELIVERY_FAILURE_REASONS.OTHER]: "سبب آخر",
+  [DELIVERY_FAILURE_REASONS.CUSTOMER_REFUSED]: "العميل رفض يستلم الطلب",
+  [DELIVERY_FAILURE_REASONS.CUSTOMER_NO_ANSWER]: "معرفناش نوصل للعميل",
+  [DELIVERY_FAILURE_REASONS.DRIVER_ISSUE]: "مشكلة عند المندوب",
+  [DELIVERY_FAILURE_REASONS.STORE_ISSUE]: "مشكلة عند المحل",
+  [DELIVERY_FAILURE_REASONS.OTHER]: "سبب تاني",
 };
 
 function formatEgp(piasters: number): string {
@@ -387,50 +555,50 @@ function buildAdminAlertSpec(input: AdminAlertEmailInput): BuiltAlertSpec {
     case ADMIN_ALERT_EMAIL_EVENTS.STORE_NO_RESPONSE:
       return {
         priority: "urgent",
-        subject: `[عاجل] متجر لم يرد على الطلب ${input.orderNumber} - ${BRAND_NAME_AR}`,
-        heading: "تأخر متجر في الرد على طلب",
-        description: `لم يقم المتجر «${input.storeName}» بالرد على المحطة ${input.stopCode} ضمن مهلة الرد المحددة (${input.minutesWaited} دقيقة انتظار). يرجى مراجعة المحطة وتحويلها لمتجر بديل إن لزم.`,
+        subject: `[عاجل] محل ماردش على الطلب ${input.orderNumber} - ${BRAND_NAME_AR}`,
+        heading: "محل اتأخر في الرد على طلب",
+        description: `محل «${input.storeName}» ماردش على المحطة ${input.stopCode} في مهلة الرد (${input.minutesWaited} دقيقة انتظار). راجع المحطة وحوّلها لمحل بديل لو لزم.`,
         rows: [
           { label: "رقم الطلب", value: input.orderNumber, ltr: true },
           { label: "كود المحطة", value: input.stopCode, ltr: true },
-          { label: "المتجر", value: `${input.storeName} (#${input.storeId})` },
-          { label: "هاتف المتجر", value: input.storePhone, ltr: true },
+          { label: "المحل", value: `${input.storeName} (#${input.storeId})` },
+          { label: "موبايل المحل", value: input.storePhone, ltr: true },
           { label: "مدة الانتظار", value: `${input.minutesWaited} دقيقة` },
           { label: "محاولة الاستبدال", value: String(input.replacementAttempt) },
-          { label: "المهلة انتهت في", value: formatCairoTimestamp(input.slaDeadlineAt) },
+          { label: "المهلة خلصت في", value: formatCairoTimestamp(input.slaDeadlineAt) },
         ],
       };
 
     case ADMIN_ALERT_EMAIL_EVENTS.ORDER_CANCELLED_NO_REPLACEMENT:
       return {
         priority: "urgent",
-        subject: `[عاجل] إلغاء الطلب ${input.orderNumber} لعدم توفر متجر بديل - ${BRAND_NAME_AR}`,
-        heading: "إلغاء طلب بالكامل لعدم توفر متجر بديل",
-        description: `تم إلغاء الطلب ${input.orderNumber} بالكامل بعد خروج المتجر «${input.oldStoreName}» وعدم توفر متجر بديل يغطي الأصناف المطلوبة.`,
+        subject: `[عاجل] الطلب ${input.orderNumber} اتلغى عشان مفيش محل بديل - ${BRAND_NAME_AR}`,
+        heading: "الطلب اتلغى كله عشان مفيش محل بديل",
+        description: `الطلب ${input.orderNumber} اتلغى كله بعد ما محل «${input.oldStoreName}» طلع ومفيش محل بديل يغطي الأصناف المطلوبة.`,
         rows: [
           { label: "رقم الطلب", value: input.orderNumber, ltr: true },
           { label: "معرّف الطلب", value: `#${input.parentOrderId}`, ltr: true },
-          { label: "المتجر الأخير", value: input.oldStoreName },
-          { label: "سبب الإلغاء", value: input.cancelReason ?? "غير محدد" },
+          { label: "آخر محل", value: input.oldStoreName },
+          { label: "سبب الإلغاء", value: input.cancelReason ?? "مش متحدد" },
         ],
       };
 
     case ADMIN_ALERT_EMAIL_EVENTS.STORE_JOIN_REQUEST: {
       const rows: AlertDetailRow[] = [
         { label: "رقم الطلب", value: `#${input.requestId}`, ltr: true },
-        { label: "اسم المتجر", value: input.storeName },
-        { label: "معرّف التصنيف", value: `#${input.categoryId}`, ltr: true },
-        { label: "هاتف المالك", value: input.ownerPhone, ltr: true },
+        { label: "اسم المحل", value: input.storeName },
+        { label: "معرّف القسم", value: `#${input.categoryId}`, ltr: true },
+        { label: "موبايل صاحب المحل", value: input.ownerPhone, ltr: true },
       ];
-      if (input.ownerName) rows.push({ label: "اسم المالك", value: input.ownerName });
-      if (input.phone) rows.push({ label: "هاتف المتجر", value: input.phone, ltr: true });
-      if (input.email) rows.push({ label: "البريد الإلكتروني", value: input.email, ltr: true });
+      if (input.ownerName) rows.push({ label: "اسم صاحب المحل", value: input.ownerName });
+      if (input.phone) rows.push({ label: "موبايل المحل", value: input.phone, ltr: true });
+      if (input.email) rows.push({ label: "الإيميل", value: input.email, ltr: true });
       if (input.addressText) rows.push({ label: "العنوان", value: input.addressText });
       return {
         priority: "warning",
-        subject: `طلب انضمام متجر جديد: ${input.storeName} - ${BRAND_NAME_AR}`,
-        heading: "طلب انضمام متجر جديد",
-        description: `تم تقديم طلب انضمام جديد للمتجر «${input.storeName}» وهو بانتظار المراجعة والموافقة أو الرفض من لوحة الإدارة.`,
+        subject: `طلب انضمام محل جديد: ${input.storeName} - ${BRAND_NAME_AR}`,
+        heading: "طلب انضمام محل جديد",
+        description: `جالنا طلب انضمام جديد لمحل «${input.storeName}» ومستني المراجعة من لوحة الإدارة.`,
         rows,
       };
     }
@@ -446,11 +614,11 @@ function buildAdminAlertSpec(input: AdminAlertEmailInput): BuiltAlertSpec {
         },
       ];
       if (input.companyPhone) {
-        rows.push({ label: "هاتف الشركة", value: input.companyPhone, ltr: true });
+        rows.push({ label: "موبايل الشركة", value: input.companyPhone, ltr: true });
       }
       rows.push(
-        { label: "المبلغ المطالب به", value: formatEgp(input.amountPiasters) },
-        { label: "عدد القيود المشمولة", value: String(input.entryCount) },
+        { label: "المبلغ المطلوب", value: formatEgp(input.amountPiasters) },
+        { label: "عدد العمليات", value: String(input.entryCount) },
       );
       if (input.referenceNote) {
         rows.push({ label: "ملاحظة/مرجع التحويل", value: input.referenceNote });
@@ -458,8 +626,8 @@ function buildAdminAlertSpec(input: AdminAlertEmailInput): BuiltAlertSpec {
       return {
         priority: "high",
         subject: `مطالبة تسوية عمولة جديدة (${formatEgp(input.amountPiasters)}) - ${BRAND_NAME_AR}`,
-        heading: "تقديم مطالبة تسوية عمولة جديدة",
-        description: "أرسلت شركة شحن مطالبة تسوية عمولات جديدة وبانتظار مراجعة التحويل واعتمادها أو رفضها.",
+        heading: "مطالبة تسوية عمولة جديدة",
+        description: "شركة شحن بعتت مطالبة تسوية عمولات جديدة ومستنية مراجعة التحويل واعتمادها أو رفضها.",
         rows,
       };
     }
@@ -477,17 +645,17 @@ function buildAdminAlertSpec(input: AdminAlertEmailInput): BuiltAlertSpec {
         },
       ];
       if (input.customerPhone) {
-        rows.push({ label: "هاتف العميل", value: input.customerPhone, ltr: true });
+        rows.push({ label: "موبايل العميل", value: input.customerPhone, ltr: true });
       }
       if (input.orderStopId !== null) {
         rows.push({ label: "معرّف المحطة", value: `#${input.orderStopId}`, ltr: true });
       }
-      rows.push({ label: "صورة مرفقة", value: input.hasPhoto ? "نعم" : "لا" });
+      rows.push({ label: "في صورة مرفقة؟", value: input.hasPhoto ? "أيوه" : "لأ" });
       return {
         priority: "high",
         subject: `شكوى عميل جديدة على الطلب ${input.orderNumber} - ${BRAND_NAME_AR}`,
-        heading: "تسجيل شكوى عميل جديدة",
-        description: `أبلغ العميل عن مشكلة (${issueLabel}) في الطلب ${input.orderNumber}.`,
+        heading: "شكوى عميل جديدة",
+        description: `العميل بلّغ عن مشكلة (${issueLabel}) في الطلب ${input.orderNumber}.`,
         rows,
       };
     }
@@ -495,13 +663,13 @@ function buildAdminAlertSpec(input: AdminAlertEmailInput): BuiltAlertSpec {
     case ADMIN_ALERT_EMAIL_EVENTS.STORE_RELIABILITY_FLAGGED:
       return {
         priority: "high",
-        subject: `تحذير أداء متجر: ${input.storeName} (${input.lostRatioPercent}%) - ${BRAND_NAME_AR}`,
-        heading: "تحذير أسبوعي عن متجر غير مستقر",
-        description: `المتجر «${input.storeName}» رفض أو لم يُتم ${input.lostStops} من أصل ${input.receivedStops} طلب خلال آخر ${input.windowDays} أيام (${input.lostRatioPercent}%).`,
+        subject: `تحذير أداء محل: ${input.storeName} (${input.lostRatioPercent}%) - ${BRAND_NAME_AR}`,
+        heading: "تحذير أسبوعي عن محل مش مستقر",
+        description: `محل «${input.storeName}» رفض أو مكملش ${input.lostStops} من ${input.receivedStops} طلب في آخر ${input.windowDays} أيام (${input.lostRatioPercent}%).`,
         rows: [
-          { label: "المتجر", value: `${input.storeName} (#${input.storeId})` },
-          { label: "إجمالي الطلبات المستلمة", value: String(input.receivedStops) },
-          { label: "الطلبات المفقودة", value: String(input.lostStops) },
+          { label: "المحل", value: `${input.storeName} (#${input.storeId})` },
+          { label: "إجمالي الطلبات اللي وصلته", value: String(input.receivedStops) },
+          { label: "الطلبات اللي ضاعت", value: String(input.lostStops) },
           { label: "نسبة الفقد", value: `${input.lostRatioPercent}%`, ltr: true },
           { label: "فترة القياس", value: `${input.windowDays} أيام` },
         ],
@@ -511,13 +679,13 @@ function buildAdminAlertSpec(input: AdminAlertEmailInput): BuiltAlertSpec {
       return {
         priority: "warning",
         subject: `مسودة منتج جديد في الكتالوج: ${input.name} - ${BRAND_NAME_AR}`,
-        heading: "مسودة منتج جديد بانتظار المراجعة",
-        description: `أضاف المتجر «${input.storeName}» مسودة منتج جديد إلى الكتالوج الرئيسي للمراجعة والاعتماد.`,
+        heading: "مسودة منتج جديد مستنية المراجعة",
+        description: `محل «${input.storeName}» ضاف مسودة منتج جديد للكتالوج الرئيسي ومستنية المراجعة والاعتماد.`,
         rows: [
           { label: "معرّف المسودة", value: `#${input.masterProductId}`, ltr: true },
           { label: "اسم المنتج", value: input.name },
-          { label: "الباركود", value: input.barcode ?? "غير متوفر", ltr: Boolean(input.barcode) },
-          { label: "المتجر المرسِل", value: `${input.storeName} (#${input.storeId})` },
+          { label: "الباركود", value: input.barcode ?? "مش متوفر", ltr: Boolean(input.barcode) },
+          { label: "المحل اللي بعتها", value: `${input.storeName} (#${input.storeId})` },
         ],
       };
 
@@ -528,34 +696,34 @@ function buildAdminAlertSpec(input: AdminAlertEmailInput): BuiltAlertSpec {
         { label: "معرّف المندوب", value: `#${input.driverId}`, ltr: true },
         { label: "سبب الفشل", value: reasonLabel },
         { label: "عدد المحطات المرتجعة", value: String(input.returningStopsCount) },
-        { label: "دفع العميل رسوم التوصيل؟", value: input.deliveryFeePaidByCustomer ? "نعم" : "لا" },
-        { label: "المديونية المضافة", value: formatEgp(input.addedDebtPiasters) },
-        { label: "حظر العميل تلقائياً؟", value: input.customerAutoBanned ? "نعم (تجاوز الحد المسموح)" : "لا" },
+        { label: "العميل دفع رسوم التوصيل؟", value: input.deliveryFeePaidByCustomer ? "أيوه" : "لأ" },
+        { label: "المديونية اللي اتضافت", value: formatEgp(input.addedDebtPiasters) },
+        { label: "العميل اتحظر تلقائي؟", value: input.customerAutoBanned ? "أيوه (عدى الحد المسموح)" : "لأ" },
       ];
       if (input.note) rows.push({ label: "ملاحظة المندوب", value: input.note });
       return {
         priority: input.customerAutoBanned ? "urgent" : "high",
         subject: `${input.customerAutoBanned ? "[حظر تلقائي] " : ""}فشل توصيل الطلب ${input.orderNumber} - ${BRAND_NAME_AR}`,
         heading: input.customerAutoBanned
-          ? "فشل توصيل الطلب وحظر العميل تلقائياً"
+          ? "فشل توصيل الطلب واتحظر العميل تلقائي"
           : "فشل توصيل طلب",
-        description: `تعذر تسليم الطلب ${input.orderNumber} (${reasonLabel}) وبدأت عملية الإرجاع للمتاجر.`,
+        description: `معرفناش نسلم الطلب ${input.orderNumber} (${reasonLabel}) وبدأنا نرجّعه للمحلات.`,
         rows,
       };
     }
 
     case ADMIN_ALERT_EMAIL_EVENTS.GEOFENCE_SOFT_WARNING: {
-      const arrivalLabel = input.arrivalType === "return" ? "إرجاع للمتجر" : "استلام من المتجر";
+      const arrivalLabel = input.arrivalType === "return" ? "إرجاع للمحل" : "استلام من المحل";
       return {
         priority: "warning",
         subject: `تنبيه نطاق جغرافي (${arrivalLabel}) - طلب ${input.orderNumber} - ${BRAND_NAME_AR}`,
-        heading: "وصول سائق خارج النطاق الجغرافي",
-        description: `أكد المندوب الوصول للمحطة ${input.stopCode} (${arrivalLabel}) من مسافة ${input.distanceMeters} متر من موقع المتجر.`,
+        heading: "مندوب أكد وصوله من بره النطاق الجغرافي",
+        description: `المندوب أكد وصوله للمحطة ${input.stopCode} (${arrivalLabel}) وهو بعيد بـ ${input.distanceMeters} متر عن مكان المحل.`,
         rows: [
           { label: "رقم الطلب", value: input.orderNumber, ltr: true },
           { label: "كود المحطة", value: input.stopCode, ltr: true },
           { label: "نوع الوصول", value: arrivalLabel },
-          { label: "المتجر", value: input.storeName },
+          { label: "المحل", value: input.storeName },
           { label: "معرّف المندوب", value: `#${input.driverId}`, ltr: true },
           { label: "المسافة المسجّلة", value: `${input.distanceMeters} متر` },
         ],
@@ -617,7 +785,7 @@ export function buildAdminAlertEmailContent(
       </table>
       <p style="margin: 20px 0 0; font-size: 12px; color: #6b7280; line-height: 1.6;">
         الوقت (بتوقيت القاهرة): ${escapeHtml(cairoTime)}<br />
-        هذا تنبيه تلقائي من لوحة إدارة ${escapeHtml(BRAND_NAME_AR)} (${escapeHtml(BRAND_NAME)}).
+        ده تنبيه تلقائي من لوحة إدارة ${escapeHtml(BRAND_NAME_AR)} (${escapeHtml(BRAND_NAME)}).
       </p>
     </div>
   </body>
@@ -635,6 +803,7 @@ export interface AdminAlertEmailDeps {
   sendMail?: (mail: {
     from: string;
     to: string[];
+    replyTo?: string;
     subject: string;
     text: string;
     html: string;
@@ -643,9 +812,9 @@ export interface AdminAlertEmailDeps {
 }
 
 /**
- * Best-effort email alert sender for admin operations.
+ * Best-effort email alert sender for admin operations on the `info` channel (`SUPPORT_EMAIL`).
  * Reads recipients and enabled events strictly from `platform_settings` (no `.env` fallback).
- * Never throws so missing SMTP settings or transient failures do not affect business flows.
+ * Never throws so missing email settings or transient failures do not affect business flows.
  */
 export async function sendAdminAlertEmail(
   input: AdminAlertEmailInput,
@@ -663,15 +832,16 @@ export async function sendAdminAlertEmail(
       return false;
     }
 
-    const configured = deps?.isConfigured ? deps.isConfigured() : isEmailSenderConfigured();
+    const configured = deps?.isConfigured ? deps.isConfigured() : isEmailSenderConfigured("info");
     if (!configured) {
       logger.warn(
         {
           event: input.event,
           recipientsCount: settings.adminAlertEmails.length,
+          provider: env.EMAIL_PROVIDER,
           brand: BRAND_NAME,
         },
-        "[Admin Alert Email Adapter] SMTP is not configured; alert email skipped",
+        "[Admin Alert Email Adapter] Email provider is not configured; alert email skipped",
       );
       return false;
     }
@@ -681,8 +851,9 @@ export async function sendAdminAlertEmail(
       deps?.now ? deps.now() : new Date(),
     );
     const mail = {
-      from: env.EMAIL_FROM,
+      from: resolveFromAddress("info"),
       to: settings.adminAlertEmails,
+      replyTo: env.SUPPORT_EMAIL || undefined,
       subject,
       text,
       html,
@@ -691,7 +862,7 @@ export async function sendAdminAlertEmail(
     if (deps?.sendMail) {
       await deps.sendMail(mail);
     } else {
-      await getTransporter().sendMail(mail);
+      await dispatchEmail(mail);
     }
     return true;
   } catch (err) {

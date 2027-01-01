@@ -14,8 +14,8 @@ export interface ResponseVariantSpec {
   statusText: string;
   /** Strict Zod schema representing the exact JSON response shape. */
   schema: z.ZodType;
-  /** Sanitized JSON example matching `schema` with zero secrets or real PII. */
-  body: Record<string, unknown>;
+  /** Optional sanitized JSON example override; auto-generated from `schema` when omitted. */
+  body?: Record<string, unknown>;
   /** Optional description explaining when this variant is returned. */
   description?: string;
 }

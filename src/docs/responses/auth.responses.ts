@@ -61,17 +61,6 @@ const staffLoginResponseSchema = tokenPairSchema
   })
   .strict();
 
-const CUSTOMER_USER_EXAMPLE = {
-  id: 9,
-  email: "customer@example.com",
-  phone: "01012345678",
-  name: "محمد علي",
-  avatarUrl: null,
-  role: "customer",
-  hasPassword: true,
-  unpaidDebtPiasters: 0,
-};
-
 export const authResponses: EndpointResponsesMap = {
   "POST /api/v1/auth/customer/send-otp": [
     {
@@ -79,10 +68,6 @@ export const authResponses: EndpointResponsesMap = {
       status: 200,
       statusText: "OK",
       schema: sendOtpResponseSchema,
-      body: {
-        message: "تم إرسال رمز التحقق بنجاح",
-        expiresInSeconds: 300,
-      },
     },
   ],
   "POST /api/v1/auth/customer/verify-otp": [
@@ -92,12 +77,6 @@ export const authResponses: EndpointResponsesMap = {
       statusText: "OK",
       schema: customerAuthResponseSchema,
       description: "Returned when the verified email already belongs to a customer account.",
-      body: {
-        accessToken: "<access_token_jwt>",
-        refreshToken: "<refresh_token_jwt>",
-        isNewUser: false,
-        user: CUSTOMER_USER_EXAMPLE,
-      },
     },
     {
       name: "200 OK (New Email — Registration Token)",
@@ -105,13 +84,6 @@ export const authResponses: EndpointResponsesMap = {
       statusText: "OK",
       schema: verifyOtpNewEmailResponseSchema,
       description: "Returned for a new email; pass registrationToken to POST /api/v1/auth/customer/register.",
-      body: {
-        emailVerified: true,
-        isNewUser: true,
-        email: "newuser@example.com",
-        registrationToken: "<registration_token_jwt>",
-        expiresInSeconds: 900,
-      },
     },
   ],
   "POST /api/v1/auth/customer/register": [
@@ -120,18 +92,6 @@ export const authResponses: EndpointResponsesMap = {
       status: 201,
       statusText: "Created",
       schema: customerAuthResponseSchema,
-      body: {
-        accessToken: "<access_token_jwt>",
-        refreshToken: "<refresh_token_jwt>",
-        isNewUser: true,
-        user: {
-          ...CUSTOMER_USER_EXAMPLE,
-          id: 10,
-          email: "newuser@example.com",
-          phone: null,
-          name: "عميل جديد",
-        },
-      },
     },
   ],
   "POST /api/v1/auth/customer/login": [
@@ -140,12 +100,6 @@ export const authResponses: EndpointResponsesMap = {
       status: 200,
       statusText: "OK",
       schema: customerAuthResponseSchema,
-      body: {
-        accessToken: "<access_token_jwt>",
-        refreshToken: "<refresh_token_jwt>",
-        isNewUser: false,
-        user: CUSTOMER_USER_EXAMPLE,
-      },
     },
   ],
   "POST /api/v1/auth/customer/google": [
@@ -154,16 +108,6 @@ export const authResponses: EndpointResponsesMap = {
       status: 200,
       statusText: "OK",
       schema: customerAuthResponseSchema,
-      body: {
-        accessToken: "<access_token_jwt>",
-        refreshToken: "<refresh_token_jwt>",
-        isNewUser: false,
-        user: {
-          ...CUSTOMER_USER_EXAMPLE,
-          avatarUrl: "https://example.com/avatar.png",
-          hasPassword: false,
-        },
-      },
     },
   ],
   "POST /api/v1/auth/customer/apple": [
@@ -172,16 +116,6 @@ export const authResponses: EndpointResponsesMap = {
       status: 200,
       statusText: "OK",
       schema: customerAuthResponseSchema,
-      body: {
-        accessToken: "<access_token_jwt>",
-        refreshToken: "<refresh_token_jwt>",
-        isNewUser: true,
-        user: {
-          ...CUSTOMER_USER_EXAMPLE,
-          phone: null,
-          hasPassword: false,
-        },
-      },
     },
   ],
   "POST /api/v1/auth/staff/login": [
@@ -229,10 +163,6 @@ export const authResponses: EndpointResponsesMap = {
       status: 200,
       statusText: "OK",
       schema: tokenPairSchema,
-      body: {
-        accessToken: "<new_access_token_jwt>",
-        refreshToken: "<new_refresh_token_jwt>",
-      },
     },
   ],
   "POST /api/v1/auth/logout": [
@@ -241,9 +171,6 @@ export const authResponses: EndpointResponsesMap = {
       status: 200,
       statusText: "OK",
       schema: messageResponseSchema,
-      body: {
-        message: "تم تسجيل الخروج من الجلسة الحالية",
-      },
     },
   ],
   "POST /api/v1/auth/logout-all": [
@@ -252,9 +179,6 @@ export const authResponses: EndpointResponsesMap = {
       status: 200,
       statusText: "OK",
       schema: messageResponseSchema,
-      body: {
-        message: "تم تسجيل الخروج من جميع الأجهزة الأخرى",
-      },
     },
   ],
   "POST /api/v1/auth/device-tokens": [
@@ -263,9 +187,6 @@ export const authResponses: EndpointResponsesMap = {
       status: 200,
       statusText: "OK",
       schema: messageResponseSchema,
-      body: {
-        message: "تم تسجيل رمز الجهاز بنجاح",
-      },
     },
   ],
   "DELETE /api/v1/auth/device-tokens": [
@@ -274,9 +195,6 @@ export const authResponses: EndpointResponsesMap = {
       status: 200,
       statusText: "OK",
       schema: messageResponseSchema,
-      body: {
-        message: "تم إلغاء تفعيل رمز الجهاز",
-      },
     },
   ],
 };

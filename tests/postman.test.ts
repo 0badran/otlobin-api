@@ -24,7 +24,7 @@ describe("dynamic Postman collection generator", () => {
       "admin",
     ] as const) {
       const col = buildPostmanCollection(audience, {
-        baseUrl: "https://api.otlobin.eg/",
+        baseUrl: "https://api.engzz.site/",
       });
 
       assert.equal(
@@ -34,7 +34,7 @@ describe("dynamic Postman collection generator", () => {
       assert.equal(col.auth.type, "bearer");
       assert.equal(
         col.variable.find((v) => v.key === "baseUrl")?.value,
-        "https://api.otlobin.eg",
+        "https://api.engzz.site",
       );
       assert.ok(col.item.length > 0);
       assert.ok(flattenRequests(col).length > 0);
@@ -253,7 +253,16 @@ describe("dynamic Postman collection generator", () => {
     );
     assert.ok(swaggerIdx >= 0, "Missing Swagger UI middleware");
 
+    const fullOpenApiIdx = stack.findIndex((layer) => layer.route?.path === "/docs/openapi.json");
+    assert.ok(fullOpenApiIdx >= 0, "Missing /docs/openapi.json route");
+    assert.ok(fullOpenApiIdx < swaggerIdx, "/docs/openapi.json must be registered before /docs");
+
     for (const audience of ["customer", "store", "shipping-company", "driver", "admin"] as const) {
+      const openApiPath = `/docs/openapi/${audience}.json`;
+      const openApiIdx = stack.findIndex((layer) => layer.route?.path === openApiPath);
+      assert.ok(openApiIdx >= 0, `Missing ${openApiPath} route`);
+      assert.ok(openApiIdx < swaggerIdx, `${openApiPath} must be registered before /docs`);
+
       const routePath = `/docs/postman/${audience}`;
       const idx = stack.findIndex((layer) => layer.route?.path === routePath);
       assert.ok(idx >= 0, `Missing ${routePath} route`);

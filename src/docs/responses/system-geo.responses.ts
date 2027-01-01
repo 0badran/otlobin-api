@@ -1,11 +1,34 @@
 import { z } from "zod";
-import { geoDeliveryAreaPreviewSchema, geoRegionSchema } from "./shared.responses.ts";
+import { BRAND_NAME, BRAND_NAME_AR } from "../../config/constants.ts";
+import { MESSAGES } from "../../locales/ar.ts";
+import {
+  geoDeliveryAreaPreviewSchema,
+  geoRegionSchema,
+  headerDeliveryTimeSchema,
+} from "./shared.responses.ts";
 import type { EndpointResponsesMap } from "./types.ts";
 
 const healthSchema = z
   .object({
     status: z.literal("ok"),
-    brand: z.literal("Otlob In"),
+    brand: z.literal(BRAND_NAME),
+  })
+  .strict();
+
+export const appSettingsSchema = z
+  .object({
+    brandName: z.literal(BRAND_NAME),
+    brandNameAr: z.literal(BRAND_NAME_AR),
+    supportPhone: z.string().nullable(),
+    supportWhatsapp: z.string().nullable(),
+    supportEmail: z.string().nullable(),
+    termsUrl: z.string().nullable(),
+    minOrderEnabled: z.boolean(),
+    minOrderAmountPiasters: z.number().int().nullable(),
+    baseDeliveryMinutes: z.number().int(),
+    extraStopDeliveryMinutes: z.number().int(),
+    deliveryTimeBufferMinutes: z.number().int(),
+    deliveryTime: headerDeliveryTimeSchema,
   })
   .strict();
 
@@ -41,10 +64,14 @@ export const systemGeoResponses: EndpointResponsesMap = {
       status: 200,
       statusText: "OK",
       schema: healthSchema,
-      body: {
-        status: "ok",
-        brand: "Otlob In",
-      },
+    },
+  ],
+  "GET /api/v1/app-settings": [
+    {
+      name: "200 OK",
+      status: 200,
+      statusText: "OK",
+      schema: appSettingsSchema,
     },
   ],
   "GET /api/v1/geo/check": [
@@ -84,7 +111,7 @@ export const systemGeoResponses: EndpointResponsesMap = {
         lng: 31.2357,
         supported: false,
         region: null,
-        message: "المنطقة الحالية غير مدعومة حالياً في خدمة التوصيل",
+        message: MESSAGES.geo.outOfCoverage,
         deliveryArea: null,
       },
     },
@@ -95,27 +122,6 @@ export const systemGeoResponses: EndpointResponsesMap = {
       status: 200,
       statusText: "OK",
       schema: geoReverseSchema,
-      body: {
-        lat: 31.095,
-        lng: 31.3035,
-        resolved: true,
-        city: "نبروه",
-        addressText: "شارع الجمهورية، نبروه، الدقهلية",
-        supported: true,
-        region: { code: "nabroh", name: "مركز نبروه" },
-        coverageMessage: null,
-        deliveryArea: {
-          id: 1,
-          name: "مدينة نبروه",
-          displayName: "مدينة نبروه",
-          zoneId: 1,
-          zoneName: "مدينة نبروه",
-          matchType: "direct",
-          distanceMeters: 3,
-          baseDeliveryFeePiasters: 1500,
-          extraStoreFeePiasters: 1000,
-        },
-      },
     },
   ],
 };

@@ -226,7 +226,7 @@ describe("buildShippingCompanyOrderStatusAnnouncement", () => {
   it("builds notifications for post-assignment transitions and flags urgent statuses", () => {
     const returning = buildShippingCompanyOrderStatusAnnouncement({
       parentOrderId: 42,
-      orderNumber: "OI-482910",
+      orderNumber: "EZ-482910",
       status: PARENT_ORDER_STATUSES.RETURNING,
       previousStatus: PARENT_ORDER_STATUSES.OUT_FOR_DELIVERY,
     });
@@ -237,7 +237,7 @@ describe("buildShippingCompanyOrderStatusAnnouncement", () => {
 
     const delivered = buildShippingCompanyOrderStatusAnnouncement({
       parentOrderId: 42,
-      orderNumber: "OI-482910",
+      orderNumber: "EZ-482910",
       status: PARENT_ORDER_STATUSES.DELIVERED,
       previousStatus: PARENT_ORDER_STATUSES.OUT_FOR_DELIVERY,
     });
@@ -249,7 +249,7 @@ describe("buildShippingCompanyOrderStatusAnnouncement", () => {
     assert.equal(
       buildShippingCompanyOrderStatusAnnouncement({
         parentOrderId: 42,
-        orderNumber: "OI-482910",
+        orderNumber: "EZ-482910",
         status: PARENT_ORDER_STATUSES.IN_PICKUP,
         previousStatus: PARENT_ORDER_STATUSES.IN_PICKUP,
       }),
@@ -258,7 +258,7 @@ describe("buildShippingCompanyOrderStatusAnnouncement", () => {
     assert.equal(
       buildShippingCompanyOrderStatusAnnouncement({
         parentOrderId: 42,
-        orderNumber: "OI-482910",
+        orderNumber: "EZ-482910",
         status: PARENT_ORDER_STATUSES.DRIVER_ASSIGNED,
         previousStatus: PARENT_ORDER_STATUSES.READY_FOR_DRIVER,
       }),
@@ -267,7 +267,7 @@ describe("buildShippingCompanyOrderStatusAnnouncement", () => {
     assert.equal(
       buildShippingCompanyOrderStatusAnnouncement({
         parentOrderId: 42,
-        orderNumber: "OI-482910",
+        orderNumber: "EZ-482910",
         status: PARENT_ORDER_STATUSES.AWAITING_STORES,
         previousStatus: null,
       }),

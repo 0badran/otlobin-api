@@ -39,24 +39,24 @@ describe("store SLA escalation & admin manual reassignment policy", () => {
   });
 
   it("uses updated Arabic SLA warning, admin alert, and store reassignment messages", () => {
-    const warning = MESSAGES.notifications.storeSlaDeadlineWarningBody("OI-123-1", 2);
-    assert.ok(warning.includes("OI-123-1"));
-    assert.ok(warning.includes("إبلاغ الإدارة"));
+    const warning = MESSAGES.notifications.storeSlaDeadlineWarningBody("EZ-123-1", 2);
+    assert.ok(warning.includes("EZ-123-1"));
+    assert.ok(warning.includes("نبلغ الإدارة"));
     assert.equal(warning.includes("يُعتبر الطلب مرفوضاً"), false);
 
     const adminBody = MESSAGES.notifications.adminStoreNoResponseBody(
       "سوبر ماركت البركة",
-      "OI-123-1",
-      "OI-123",
+      "EZ-123-1",
+      "EZ-123",
       5,
     );
     assert.ok(adminBody.includes("سوبر ماركت البركة"));
-    assert.ok(adminBody.includes("OI-123"));
-    assert.ok(adminBody.includes("OI-123-1"));
+    assert.ok(adminBody.includes("EZ-123"));
+    assert.ok(adminBody.includes("EZ-123-1"));
     assert.ok(adminBody.includes("5"));
 
-    assert.ok(MESSAGES.notifications.storeReassignedByAdminBody("OI-123-1").includes("OI-123-1"));
-    assert.ok(MESSAGES.notifications.storeDroppedByAdminBody("OI-123-1").includes("OI-123-1"));
+    assert.ok(MESSAGES.notifications.storeReassignedByAdminBody("EZ-123-1").includes("EZ-123-1"));
+    assert.ok(MESSAGES.notifications.storeDroppedByAdminBody("EZ-123-1").includes("EZ-123-1"));
   });
 
   it("documents admin overdue/reassign endpoints and updated realtime events in OpenAPI and Postman", () => {

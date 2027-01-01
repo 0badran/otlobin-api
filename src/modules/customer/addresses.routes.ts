@@ -76,7 +76,10 @@ export function buildCustomerDeliveryAreaSummaries(
         ? {
             baseDeliveryFeePiasters: row.zone.baseDeliveryFeePiasters,
             extraStoreFeePiasters,
-            description: `التوصيل يبدأ من ${row.zone.baseDeliveryFeePiasters / 100} ج.م، +${extraStoreFeePiasters / 100} ج.م لكل محل إضافي`,
+            description: MESSAGES.geo.deliveryFeeSummary(
+              row.zone.baseDeliveryFeePiasters / 100,
+              extraStoreFeePiasters / 100,
+            ),
           }
         : {}),
     };

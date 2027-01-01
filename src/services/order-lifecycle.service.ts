@@ -281,7 +281,7 @@ export async function syncParentOrderTotalsAndState(
       // Nothing is left to deliver: the only case where one store failing kills the whole order.
       nextStatus = PARENT_ORDER_STATUSES.CANCELLED;
       nextCancelledAt = new Date();
-      nextCancelReason = options.cancelReason ?? "لم يتمكن أي متجر من توفير أصناف الطلب";
+      nextCancelReason = options.cancelReason ?? MESSAGES.notifications.cancelReasons.noStoreCouldSupply;
     }
   }
 

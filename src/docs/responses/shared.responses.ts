@@ -96,6 +96,18 @@ export const geoDeliveryAreaPreviewSchema = z
   })
   .strict();
 
+export const headerDeliveryTimeSchema = z
+  .object({
+    baseDeliveryMinutes: z.number().int(),
+    extraStopDeliveryMinutes: z.number().int(),
+    bufferMinutes: z.number().int(),
+    minMinutes: z.number().int(),
+    maxMinutes: z.number().int(),
+    source: z.enum(["nearest_shipping_company", "default_settings"]),
+    nearestCompanyDistanceMeters: z.number().nullable(),
+  })
+  .strict();
+
 export const addressSnapshotSchema = z
   .object({
     areaId: z.number().int(),

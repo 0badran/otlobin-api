@@ -1,6 +1,6 @@
 # Service Region Boundaries (`service-regions.geojson`)
 
-GeoJSON `FeatureCollection` defining supported delivery coverage regions for Otlob In.
+GeoJSON `FeatureCollection` defining supported delivery coverage regions for EngZz.
 
 ## Current Regions
 

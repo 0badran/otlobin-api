@@ -1,6 +1,5 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import {
-  BRAND_NAME_AR,
   PARENT_ORDER_STATUSES,
   STOP_CANCEL_REASONS,
   STOP_STATUSES,
@@ -560,7 +559,12 @@ export async function cancelCustomerOrder(customerId: number, orderId: number, r
       result.cancelledOrder.driverId,
       "order:cancelled",
       { parentOrderId: orderId },
-      { title: `${BRAND_NAME_AR} - تم إلغاء الطلب`, body: `تم إلغاء الطلب ${result.cancelledOrder.orderNumber} من العميل` },
+      {
+        title: MESSAGES.notifications.driverOrderCancelledByCustomerTitle,
+        body: MESSAGES.notifications.driverOrderCancelledByCustomerBody(
+          result.cancelledOrder.orderNumber,
+        ),
+      },
     );
   }
   await notifyCustomerOrderCancelled({

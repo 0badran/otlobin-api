@@ -1,7 +1,6 @@
 import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, sql } from "drizzle-orm";
 import {
   ADMIN_ALERT_EMAIL_EVENTS,
-  BRAND_NAME_AR,
   CAIRO_TIMEZONE,
   COMMISSION_CLAIM_ENTRY_TYPES,
   COMMISSION_CLAIM_REVIEW_ADVISORY_LOCK_ID,
@@ -468,8 +467,10 @@ export async function acceptCommissionClaim(claimId: number, adminUserId: number
       entryCount: accepted.entryCount,
     },
     {
-      title: `${BRAND_NAME_AR} - تم قبول مطالبة العمولة`,
-      body: `تم قبول مطالبة العمولة بمبلغ ${(accepted.claimedAmountPiasters / 100).toFixed(2)} جنيه`,
+      title: MESSAGES.notifications.companyClaimAcceptedTitle,
+      body: MESSAGES.notifications.companyClaimAcceptedBody(
+        (accepted.claimedAmountPiasters / 100).toFixed(2),
+      ),
     },
   );
 
@@ -524,8 +525,10 @@ export async function rejectCommissionClaim(claimId: number, adminUserId: number
       reason: rejected.rejectionReason,
     },
     {
-      title: `${BRAND_NAME_AR} - مطالبة العمولة مرفوضة`,
-      body: `مطالبة العمولة مرفوضة: ${(rejected.claimedAmountPiasters / 100).toFixed(2)} جنيه ما زالت مستحقة`,
+      title: MESSAGES.notifications.companyClaimRejectedTitle,
+      body: MESSAGES.notifications.companyClaimRejectedBody(
+        (rejected.claimedAmountPiasters / 100).toFixed(2),
+      ),
     },
   );
 

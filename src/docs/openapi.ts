@@ -5,6 +5,8 @@ import {
 } from "@asteasolutions/zod-to-openapi";
 import { z } from "zod";
 import { BRAND_NAME } from "../config/constants.ts";
+import { resolveAudienceFolder, type ApiAudience } from "./audiences.ts";
+import { resolveResponseExample } from "./example-generator.ts";
 import { ENDPOINT_RESPONSES } from "./responses/index.ts";
 import { apiErrorResponseSchema } from "./responses/shared.responses.ts";
 import type { ResponseVariantSpec } from "./responses/types.ts";
@@ -137,6 +139,22 @@ export function buildOpenApiSpec() {
     return slug || `example_${index + 1}`;
   }
 
+  function toOperationId(method: HttpMethod, routePath: string): string {
+    const cleaned = routePath.replace(/^\/api\/v1\//, "").replace(/^\/+/, "");
+    const parts = cleaned
+      .split("/")
+      .filter(Boolean)
+      .flatMap((segment) => {
+        if (segment.startsWith("{") && segment.endsWith("}")) {
+          return ["By", segment.slice(1, -1)];
+        }
+        return segment.split("-");
+      })
+      .filter(Boolean)
+      .map((part) => part.charAt(0).toUpperCase() + part.slice(1));
+    return `${method}${parts.join("")}`;
+  }
+
   function buildResponses(method: HttpMethod, path: string, secured: boolean) {
     const variants = ENDPOINT_RESPONSES[`${method.toUpperCase()} ${path}`];
     if (!variants || variants.length === 0) {
@@ -170,7 +188,7 @@ export function buildOpenApiSpec() {
           content: {
             "application/json": {
               schema: single.schema,
-              example: single.body,
+              example: resolveResponseExample(single),
             },
           },
         };
@@ -194,7 +212,7 @@ export function buildOpenApiSpec() {
           examples[toExampleKey(variant.name, idx)] = {
             summary: variant.name,
             ...(variant.description ? { description: variant.description } : {}),
-            value: variant.body,
+            value: resolveResponseExample(variant),
           };
         });
 
@@ -257,6 +275,7 @@ export function buildOpenApiSpec() {
     registry.registerPath({
       method,
       path,
+      operationId: toOperationId(method, path),
       tags: [tag],
       summary,
       ...(secured ? { security: [{ BearerAuth: [] }] } : {}),
@@ -267,6 +286,7 @@ export function buildOpenApiSpec() {
 
   // System
   addEndpoint("get", "/health", "System", "Health check", false);
+  addEndpoint("get", "/api/v1/app-settings", "System", "Public brand names, support contacts, terms link, minimum order and header delivery time settings (supports optional lat/lng for nearest shipping company ETA)", false, undefined, { querySchema: optionalCoordsQuery });
 
   // Auth
   addEndpoint("post", "/api/v1/auth/customer/send-otp", "Auth", "Send customer 6-digit OTP to email (customer only — sign-up verification or OTP login)", false, sendOtpBody);
@@ -296,7 +316,6 @@ export function buildOpenApiSpec() {
   addEndpoint("get", "/api/v1/customer/banners", "Customer", "List active image-only home banners ordered by sortOrder", false);
   addEndpoint("get", "/api/v1/customer/categories", "Customer", "List active dynamic categories", false);
   addEndpoint("get", "/api/v1/customer/home", "Customer", "Unified public home feed: banners, categories, nearby stores (actual road distance), featured products, header delivery time & serviceCoverage when coords are supplied", false, undefined, { querySchema: homeQuery });
-  addEndpoint("get", "/api/v1/customer/app-settings", "Customer", "Public support contacts, terms link, minimum order and header delivery time settings (supports optional lat/lng for nearest shipping company ETA)", false, undefined, { querySchema: optionalCoordsQuery });
   addEndpoint("get", "/api/v1/customer/stores", "Customer", "Browse approved stores (supports optional lat/lng sorting by actual road distance)", false, undefined, { querySchema: listStoresQuery });
   addEndpoint("get", "/api/v1/customer/stores/{id}/products", "Customer", "List store products & variants (supports optional lat/lng for actual road distance)", false, undefined, { querySchema: storeProductsQuery });
   addEndpoint("get", "/api/v1/customer/products/featured", "Customer", "List admin-curated featured products with image, variantLabel & featuredLabel", false);
@@ -460,4 +479,49 @@ export function buildOpenApiSpec() {
       description: "Multi-stop grocery & local delivery platform API for Nabroh & surrounding villages.",
     },
   });
+}
+
+export type OpenApiSpec = ReturnType<typeof buildOpenApiSpec>;
+
+const AUDIENCE_TITLES: Record<ApiAudience, string> = {
+  customer: `${BRAND_NAME} — Customer Mobile API`,
+  store: `${BRAND_NAME} — Store API`,
+  "shipping-company": `${BRAND_NAME} — Shipping Company API`,
+  driver: `${BRAND_NAME} — Driver API`,
+  admin: `${BRAND_NAME} — Admin API`,
+};
+
+const OPENAPI_METHODS = ["get", "post", "put", "patch", "delete"] as const;
+
+export function buildAudienceOpenApiSpec(
+  audience: ApiAudience,
+  baseSpec?: OpenApiSpec,
+): OpenApiSpec {
+  const spec = baseSpec ?? buildOpenApiSpec();
+  const filteredPaths: NonNullable<OpenApiSpec["paths"]> = {};
+
+  for (const [routePath, pathItem] of Object.entries(spec.paths ?? {})) {
+    if (!pathItem) continue;
+    const matchedMethods: Record<string, unknown> = {};
+    for (const method of OPENAPI_METHODS) {
+      const operation = (pathItem as Record<string, { tags?: string[] } | undefined>)[method];
+      if (!operation) continue;
+      const tag = operation.tags?.[0] ?? "";
+      if (resolveAudienceFolder(audience, routePath, tag)) {
+        matchedMethods[method] = operation;
+      }
+    }
+    if (Object.keys(matchedMethods).length > 0) {
+      filteredPaths[routePath] = matchedMethods as NonNullable<OpenApiSpec["paths"]>[string];
+    }
+  }
+
+  return {
+    ...spec,
+    info: {
+      ...spec.info,
+      title: AUDIENCE_TITLES[audience],
+    },
+    paths: filteredPaths,
+  };
 }

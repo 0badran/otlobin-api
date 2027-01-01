@@ -12,7 +12,7 @@ describe("store parent order privacy projection", () => {
     const now = new Date("2026-12-26T20:00:00.000Z");
     const fullOrder: typeof parentOrders.$inferSelect = {
       id: 42,
-      orderNumber: "OI-20261226-1234",
+      orderNumber: "EZ-20261226-1234",
       customerId: 99,
       driverId: 17,
       driverAssignedAt: now,
@@ -114,7 +114,7 @@ describe("store parent order privacy projection", () => {
       id: 88,
       parentOrderId: 42,
       storeId: 5,
-      stopCode: "OI-482910-2",
+      stopCode: "EZ-482910-2",
       sequenceOrder: 2,
       status: "awaiting_store",
       customerResolutionPending: false,

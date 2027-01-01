@@ -96,10 +96,6 @@ describe("geo routes permissions and /check", () => {
   let close: () => Promise<void>;
 
   before(async () => {
-    process.env.DATABASE_URL ??= "postgres://test:test@localhost:5432/otlobin_test";
-    process.env.JWT_ACCESS_SECRET ??= "test-access-secret-1234567890-abcdef";
-    process.env.JWT_REFRESH_SECRET ??= "test-refresh-secret-1234567890-abcdef";
-
     const [{ createGeoRoutes }, { errorHandler }] = await Promise.all([
       import("../src/modules/geo/geo.routes.ts"),
       import("../src/middlewares/error.middleware.ts"),

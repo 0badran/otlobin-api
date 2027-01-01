@@ -60,15 +60,7 @@ export const homeQuery = z
     path: ["lng"],
   });
 
-export const optionalCoordsQuery = z
-  .object({
-    lat: latSchema.optional(),
-    lng: lngSchema.optional(),
-  })
-  .refine((d) => (d.lat === undefined) === (d.lng === undefined), {
-    message: MESSAGES.validation.coordsPaired,
-    path: ["lng"],
-  });
+export { optionalCoordsQuery } from "../../utils/validation.ts";
 
 export const storeProductsQuery = z
   .object({

@@ -155,5 +155,15 @@ export const unitTypeSchema = z.enum([
 export const latSchema = numericInput(z.coerce.number().min(-90).max(90));
 export const lngSchema = numericInput(z.coerce.number().min(-180).max(180));
 
+export const optionalCoordsQuery = z
+  .object({
+    lat: latSchema.optional(),
+    lng: lngSchema.optional(),
+  })
+  .refine((d) => (d.lat === undefined) === (d.lng === undefined), {
+    message: MESSAGES.validation.coordsPaired,
+    path: ["lng"],
+  });
+
 export const itemQuantitySchema = numericInput(z.coerce.number().int().min(1).max(100));
 export const itemNotesSchema = z.string().trim().max(300).optional();

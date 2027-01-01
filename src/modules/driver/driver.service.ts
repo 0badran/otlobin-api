@@ -1,7 +1,6 @@
 import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import {
   ADMIN_ALERT_EMAIL_EVENTS,
-  BRAND_NAME_AR,
   DELIVERY_FAILURE_REASONS,
   LEDGER_ENTRY_TYPES,
   OTP_TYPES,
@@ -185,8 +184,11 @@ export async function arriveAtStop(driverId: number, stopId: number, lat: number
         distanceMeters: publicResult.distanceMeters,
       },
       {
-        title: `${BRAND_NAME_AR} - تنبيه موقع وصول سائق`,
-        body: `السائق أكد الوصول للمحطة ${publicResult.stopCode} من مسافة ${publicResult.distanceMeters} متر`,
+        title: MESSAGES.notifications.adminGeofenceWarningTitle,
+        body: MESSAGES.notifications.adminGeofenceWarningBody(
+          publicResult.stopCode,
+          publicResult.distanceMeters,
+        ),
       },
     );
     if (!wasAlreadyOutOfGeofence) {
@@ -299,8 +301,11 @@ export async function arriveAtReturnStop(driverId: number, stopId: number, lat: 
         distanceMeters: publicResult.distanceMeters,
       },
       {
-        title: `${BRAND_NAME_AR} - تنبيه موقع وصول سائق`,
-        body: `السائق أكد الوصول للمحطة ${publicResult.stopCode} من مسافة ${publicResult.distanceMeters} متر`,
+        title: MESSAGES.notifications.adminGeofenceWarningTitle,
+        body: MESSAGES.notifications.adminGeofenceWarningBody(
+          publicResult.stopCode,
+          publicResult.distanceMeters,
+        ),
       },
     );
     void sendAdminAlertEmail({

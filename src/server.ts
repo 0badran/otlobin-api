@@ -1,5 +1,6 @@
 import http from "node:http";
 import { createApp } from "./app.ts";
+import { BRAND_NAME } from "./config/constants.ts";
 import { env } from "./config/env.ts";
 import { pool } from "./db/index.ts";
 import {
@@ -36,7 +37,7 @@ startStoreReliabilityJob();
 startArchivedProductPurgeJob();
 
 httpServer.listen(env.PORT, () => {
-  logger.info({ port: env.PORT, env: env.NODE_ENV }, "Otlob In API listening");
+  logger.info({ port: env.PORT, env: env.NODE_ENV }, `${BRAND_NAME} API listening`);
 });
 
 let isShuttingDown = false;

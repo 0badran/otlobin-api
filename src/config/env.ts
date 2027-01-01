@@ -6,13 +6,15 @@ const envSchema = z.object({
   DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
   JWT_ACCESS_SECRET: z.string().min(32, "JWT_ACCESS_SECRET must be at least 32 characters"),
   JWT_REFRESH_SECRET: z.string().min(32, "JWT_REFRESH_SECRET must be at least 32 characters"),
-  UPLOAD_DIR: z.string().min(1).default("/tmp/otlob-in-uploads"),
+  UPLOAD_DIR: z.string().min(1).default("/tmp/engzz-uploads"),
   OPENFOODFACTS_USER_AGENT: z
     .string()
     .min(1)
-    .default("OtlobIn-API/1.0 (contact@otlobin.eg)"),
+    .default("EngZz-API/1.0 (info@engzz.site)"),
+  GEOCODING_PROVIDER: z.enum(["auto", "google", "nominatim"]).default("auto"),
+  GOOGLE_MAPS_API_KEY: z.string().optional().default(""),
   GEOCODING_BASE_URL: z.url().default("https://nominatim.openstreetmap.org"),
-  GEOCODING_USER_AGENT: z.string().min(1).default("OtlobIn-API/1.0 (contact@otlobin.eg)"),
+  GEOCODING_USER_AGENT: z.string().min(1).default("EngZz-API/1.0 (info@engzz.site)"),
   ROUTING_BASE_URL: z.url().default("https://router.project-osrm.org"),
   ROUTING_TIMEOUT_MS: z.coerce.number().int().min(500).max(15000).default(3000),
   FIREBASE_PROJECT_ID: z.string().optional().default(""),
@@ -22,16 +24,19 @@ const envSchema = z.object({
   GOOGLE_CLIENT_IDS: z.string().optional().default(""),
   /** Comma-separated Apple Bundle ID / Services ID values accepted as `aud`. */
   APPLE_CLIENT_IDS: z.string().optional().default(""),
-  /** SMTP email sender settings (works with any SMTP provider). */
+  /** Email delivery settings (Resend HTTPS API or SMTP). */
+  EMAIL_PROVIDER: z.enum(["resend", "smtp"]).default("resend"),
+  RESEND_API_KEY: z.string().optional().default(""),
+  OTP_FROM_EMAIL: z.string().optional().default(""),
+  SUPPORT_EMAIL: z.union([z.literal(""), z.email()]).optional().default(""),
   SMTP_HOST: z.string().optional().default(""),
-  SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
+  SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(465),
   SMTP_SECURE: z
     .enum(["true", "false"])
     .optional()
-    .transform((v) => v === "true"),
+    .transform((v) => (v === undefined ? undefined : v === "true")),
   SMTP_USER: z.string().optional().default(""),
-  SMTP_PASS: z.string().optional().default(""),
-  EMAIL_FROM: z.string().optional().default(""),
+  SMTP_PASSWORD: z.string().optional().default(""),
   CORS_ORIGIN: z.string().default("*"),
 });
 

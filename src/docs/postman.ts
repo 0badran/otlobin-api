@@ -1,26 +1,19 @@
-import { BRAND_NAME } from "../config/constants.ts";
-import { buildOpenApiSpec } from "./openapi.ts";
+import { BRAND_NAME, BRAND_NAME_AR, ORDER_NUMBER_PREFIX } from "../config/constants.ts";
+import {
+  getFolderOrder,
+  resolveAudienceFolder,
+  type ApiAudience,
+  type PostmanAudience,
+} from "./audiences.ts";
+import {
+  generateSampleValue,
+  resolveResponseExample,
+  type JsonSchema,
+} from "./example-generator.ts";
+import { buildOpenApiSpec, type OpenApiSpec } from "./openapi.ts";
 import { ENDPOINT_RESPONSES } from "./responses/index.ts";
 
-export type PostmanAudience = "customer" | "store" | "shipping-company" | "driver" | "admin";
-
-type OpenApiSpec = ReturnType<typeof buildOpenApiSpec>;
-type JsonSchema = {
-  type?: string;
-  enum?: unknown[];
-  default?: unknown;
-  example?: unknown;
-  nullable?: boolean;
-  format?: string;
-  minimum?: number;
-  maximum?: number;
-  properties?: Record<string, JsonSchema>;
-  items?: JsonSchema;
-  required?: string[];
-  anyOf?: JsonSchema[];
-  oneOf?: JsonSchema[];
-  allOf?: JsonSchema[];
-};
+export type { ApiAudience, PostmanAudience };
 
 type OpenApiParameter = {
   name: string;
@@ -134,119 +127,6 @@ export interface PostmanCollection {
 
 const HTTP_METHODS = ["get", "post", "put", "patch", "delete"] as const;
 
-const SHARED_AUTH_PATHS = new Set([
-  "/api/v1/auth/refresh",
-  "/api/v1/auth/logout",
-  "/api/v1/auth/device-tokens",
-]);
-
-const CUSTOMER_FOLDER_ORDER = [
-  "00 - System & Geo",
-  "01 - Auth (Customer)",
-  "02 - Home & Catalog",
-  "03 - Profile & Addresses",
-  "04 - Cart",
-  "05 - Orders, Tracking & Feedback",
-  "06 - Notifications",
-] as const;
-
-const STORE_FOLDER_ORDER = [
-  "00 - System",
-  "01 - Auth (Store)",
-  "02 - Store Profile & Settings",
-  "03 - Catalog & Products",
-  "04 - Order Stops & Fulfillment",
-  "05 - Returns, Stats & Notifications",
-] as const;
-
-const SHIPPING_COMPANY_FOLDER_ORDER = [
-  "00 - System & Geo",
-  "01 - Auth (Shipping Company)",
-  "02 - Company Profile",
-  "03 - Drivers Management",
-  "04 - Orders & Dispatch",
-  "05 - Commission & Stats",
-  "06 - Notifications",
-] as const;
-
-const DRIVER_FOLDER_ORDER = [
-  "00 - System",
-  "01 - Auth (Driver)",
-  "02 - Driver Profile",
-  "03 - Active Orders & Delivery",
-  "04 - Notifications",
-] as const;
-
-const ADMIN_FOLDER_ORDER = [
-  "00 - System & Geo",
-  "01 - Auth (Admin)",
-  "02 - Platform Config & Banners",
-  "03 - Master Catalog & Featured",
-  "04 - Stores, Join Requests & Accounts",
-  "05 - Orders, Dispatch, Issues & Returns",
-  "06 - Shipping Companies & Commission",
-  "07 - Notifications",
-] as const;
-
-const FIELD_EXAMPLES: Record<string, unknown> = {
-  email: "user@example.com",
-  phone: "01012345678",
-  secondaryPhone: "01112345678",
-  ownerPhone: "01012345678",
-  password: "{{password}}",
-  currentPassword: "{{storePassword}}",
-  newPassword: "NewPassword@123",
-  ownerPassword: "Store@123456",
-  code: "123456",
-  otp: "123456",
-  registrationToken: "{{registrationToken}}",
-  refreshToken: "{{refreshToken}}",
-  idToken: "google-or-apple-id-token",
-  identityToken: "apple-identity-token",
-  token: "fcm-device-token",
-  platform: "android",
-  name: "منتج تجريبي",
-  ownerName: "أحمد محمد",
-  label: "المنزل",
-  street: "شارع الجمهورية",
-  building: "12",
-  floor: "3",
-  apartment: "5",
-  landmark: "بجوار المسجد",
-  addressText: "نبروه - شارع البحر",
-  city: "نبروه",
-  description: "وصف مختصر",
-  notes: "ملاحظة اختيارية",
-  referenceNote: "تحويل فودافون كاش رقم 123456",
-  vehicleType: "motorcycle",
-  driverId: 1,
-  reason: "نفاد الكمية",
-  barcode: "6221000000001",
-  existingImageUrl: "/uploads/products/example.webp",
-  openTime: "09:00",
-  closeTime: "23:00",
-  lat: 31.119,
-  lng: 31.298,
-  pricePiasters: 5000,
-  discountValue: 10,
-  quantity: 1,
-  categoryId: 1,
-  subCategoryId: 1,
-  addressId: 1,
-  variantId: 1,
-  orderStopId: 1,
-  dayOfWeek: 0,
-  sortOrder: 0,
-  rating: 5,
-  driverRating: 5,
-  idempotencyKey: "checkout-retry-key-12345",
-  deviceName: "Samsung A55",
-  q: "حليب",
-  search: "ماركت",
-  from: "2026-12-01",
-  to: "2026-12-31",
-};
-
 const REQUIRED_QUERY_OVERRIDES: Record<string, string[]> = {
   "/api/v1/geo/check": ["lat", "lng"],
   "/api/v1/geo/reverse": ["lat", "lng"],
@@ -260,230 +140,6 @@ const AUTO_SAVE_TOKENS_SCRIPT = [
   "  if (data.registrationToken) pm.collectionVariables.set('registrationToken', data.registrationToken);",
   "}",
 ];
-
-function resolveCustomerFolder(path: string, tag: string): string | null {
-  if (path === "/health" || tag === "Geo") return "00 - System & Geo";
-  if (
-    path.startsWith("/api/v1/auth/customer/") ||
-    SHARED_AUTH_PATHS.has(path)
-  ) {
-    return "01 - Auth (Customer)";
-  }
-  if (tag === "Notifications") return "06 - Notifications";
-  if (tag === "Cart") return "04 - Cart";
-  if (tag === "Orders" || path === "/api/v1/customer/issues") {
-    return "05 - Orders, Tracking & Feedback";
-  }
-  if (tag === "Customer") {
-    if (
-      path.startsWith("/api/v1/customer/delivery-areas") ||
-      path.startsWith("/api/v1/customer/addresses") ||
-      path.startsWith("/api/v1/customer/me")
-    ) {
-      return "03 - Profile & Addresses";
-    }
-    return "02 - Home & Catalog";
-  }
-  return null;
-}
-
-function resolveStoreFolder(path: string, tag: string): string | null {
-  if (path === "/health") return "00 - System";
-  if (
-    path === "/api/v1/auth/staff/login" ||
-    path === "/api/v1/auth/logout-all" ||
-    SHARED_AUTH_PATHS.has(path) ||
-    path === "/api/v1/store/join-requests" ||
-    path === "/api/v1/store/me/password"
-  ) {
-    return "01 - Auth (Store)";
-  }
-  if (tag === "Notifications") return "05 - Returns, Stats & Notifications";
-  if (tag === "Store") {
-    if (path === "/api/v1/store/returns" || path === "/api/v1/store/stats") {
-      return "05 - Returns, Stats & Notifications";
-    }
-    if (path.startsWith("/api/v1/store/stops")) {
-      return "04 - Order Stops & Fulfillment";
-    }
-    if (
-      path.startsWith("/api/v1/store/catalog") ||
-      path.startsWith("/api/v1/store/products") ||
-      path.startsWith("/api/v1/store/variants")
-    ) {
-      return "03 - Catalog & Products";
-    }
-    return "02 - Store Profile & Settings";
-  }
-  return null;
-}
-
-function resolveShippingCompanyFolder(path: string, tag: string): string | null {
-  if (path === "/health" || tag === "Geo") return "00 - System & Geo";
-  if (
-    path === "/api/v1/auth/staff/login" ||
-    path === "/api/v1/auth/logout-all" ||
-    SHARED_AUTH_PATHS.has(path) ||
-    path === "/api/v1/shipping-company/me/password"
-  ) {
-    return "01 - Auth (Shipping Company)";
-  }
-  if (tag === "Notifications") return "06 - Notifications";
-  if (tag === "Shipping company") {
-    if (path.startsWith("/api/v1/shipping-company/me")) {
-      return "02 - Company Profile";
-    }
-    if (path.startsWith("/api/v1/shipping-company/drivers")) {
-      return "03 - Drivers Management";
-    }
-    if (path.startsWith("/api/v1/shipping-company/orders")) {
-      return "04 - Orders & Dispatch";
-    }
-    if (
-      path.startsWith("/api/v1/shipping-company/commission") ||
-      path === "/api/v1/shipping-company/stats"
-    ) {
-      return "05 - Commission & Stats";
-    }
-  }
-  return null;
-}
-
-function resolveDriverFolder(path: string, tag: string): string | null {
-  if (path === "/health") return "00 - System";
-  if (path === "/api/v1/auth/staff/login" || SHARED_AUTH_PATHS.has(path)) {
-    return "01 - Auth (Driver)";
-  }
-  if (tag === "Notifications") return "04 - Notifications";
-  if (tag === "Driver") {
-    if (path.startsWith("/api/v1/driver/profile") || path === "/api/v1/driver/password") {
-      return "02 - Driver Profile";
-    }
-    return "03 - Active Orders & Delivery";
-  }
-  return null;
-}
-
-function resolveAdminFolder(path: string, tag: string): string | null {
-  if (path === "/health" || tag === "Geo") return "00 - System & Geo";
-  if (path === "/api/v1/auth/staff/login" || SHARED_AUTH_PATHS.has(path)) {
-    return "01 - Auth (Admin)";
-  }
-  if (tag === "Notifications") return "07 - Notifications";
-  if (tag === "Admin") {
-    if (
-      path.startsWith("/api/v1/admin/settings") ||
-      path.startsWith("/api/v1/admin/categories") ||
-      path.startsWith("/api/v1/admin/banners") ||
-      path.startsWith("/api/v1/admin/delivery-zones") ||
-      path.startsWith("/api/v1/admin/delivery-areas")
-    ) {
-      return "02 - Platform Config & Banners";
-    }
-    if (
-      path.startsWith("/api/v1/admin/master-products") ||
-      path.startsWith("/api/v1/admin/products/featured") ||
-      path.endsWith("/promote-to-master") ||
-      path.endsWith("/featured")
-    ) {
-      return "03 - Master Catalog & Featured";
-    }
-    if (
-      path === "/api/v1/admin/shipping-companies" ||
-      path.startsWith("/api/v1/admin/commission/")
-    ) {
-      return "06 - Shipping Companies & Commission";
-    }
-    if (
-      path === "/api/v1/admin/orders" ||
-      path.startsWith("/api/v1/admin/orders/") ||
-      path.startsWith("/api/v1/admin/stops/") ||
-      path === "/api/v1/admin/stores/reliability" ||
-      path.startsWith("/api/v1/admin/issues") ||
-      path === "/api/v1/admin/returns"
-    ) {
-      return "05 - Orders, Dispatch, Issues & Returns";
-    }
-    return "04 - Stores, Join Requests & Accounts";
-  }
-  return null;
-}
-
-function generateSampleValue(schema: JsonSchema | undefined, key?: string, depth = 0): unknown {
-  if (!schema || depth > 5) return null;
-
-  if (schema.example !== undefined) return schema.example;
-  if (schema.default !== undefined) return schema.default;
-
-  if (schema.anyOf?.length) {
-    const nonNull = schema.anyOf.find((s) => s.type !== "null") ?? schema.anyOf[0];
-    return generateSampleValue(nonNull, key, depth + 1);
-  }
-  if (schema.oneOf?.length) {
-    const nonNull = schema.oneOf.find((s) => s.type !== "null") ?? schema.oneOf[0];
-    return generateSampleValue(nonNull, key, depth + 1);
-  }
-  if (schema.allOf?.length) {
-    const merged: Record<string, unknown> = {};
-    for (const part of schema.allOf) {
-      const value = generateSampleValue(part, key, depth + 1);
-      if (value && typeof value === "object" && !Array.isArray(value)) {
-        Object.assign(merged, value);
-      }
-    }
-    return merged;
-  }
-
-  if (schema.enum?.length) return schema.enum[0];
-
-  if (key && key in FIELD_EXAMPLES) {
-    const example = FIELD_EXAMPLES[key];
-    if (
-      (schema.type === "string" && typeof example === "string") ||
-      ((schema.type === "integer" || schema.type === "number") && typeof example === "number") ||
-      (schema.type === "boolean" && typeof example === "boolean")
-    ) {
-      return example;
-    }
-  }
-
-  switch (schema.type) {
-    case "string":
-      if (schema.format === "email") return "user@example.com";
-      if (schema.format === "date-time") return "2026-12-31T23:59:59.000Z";
-      if (schema.format === "date") return "2026-12-31";
-      if (schema.format === "uri") return "https://example.com";
-      return key ? `${key}_example` : "string";
-    case "integer":
-      if (typeof schema.minimum === "number") {
-        return Math.max(1, Math.ceil(schema.minimum));
-      }
-      return 1;
-    case "number":
-      if (typeof schema.minimum === "number" && typeof schema.maximum === "number") {
-        return Number(((schema.minimum + schema.maximum) / 2).toFixed(4));
-      }
-      return 1;
-    case "boolean":
-      return true;
-    case "array":
-      return schema.items ? [generateSampleValue(schema.items, key === "variants" ? "__variant" : undefined, depth + 1)] : [];
-    case "object": {
-      const out: Record<string, unknown> = {};
-      const props = schema.properties ?? {};
-      for (const [propKey, propSchema] of Object.entries(props)) {
-        if (key === "__variant" && propKey === "label") {
-          out[propKey] = "عبوة 1 كجم";
-          continue;
-        }
-        out[propKey] = generateSampleValue(propSchema, propKey, depth + 1);
-      }
-      return out;
-    }
-    default:
-      return null;
-  }
-}
 
 function pathParamToVariable(path: string, paramName: string): string {
   if (paramName !== "id") return `{{${paramName}}}`;
@@ -757,20 +413,23 @@ function buildResponseExamples(
     code: spec.status,
     _postman_previewlanguage: "json",
     header: [{ key: "Content-Type", value: "application/json", type: "text" }],
-    body: JSON.stringify(spec.body, null, 2),
+    body: JSON.stringify(resolveResponseExample(spec), null, 2),
   }));
 }
 
 function buildDescription(audience: PostmanAudience): string {
   const common = [
     `- Auto-generated live from the API's OpenAPI & Zod schemas (always up to date).`,
+    `- TypeScript Codegen (Next.js / React Native): OpenAPI JSON at \`/docs/openapi/${audience}.json\` (full spec: \`/docs/openapi.json\`).`,
     `- Base URL: {{baseUrl}}`,
     `- Auth: Bearer {{accessToken}} (auto-saved on login / refresh requests).`,
+    `- Brand & Naming: Use Arabic brand "${BRAND_NAME_AR}" (\`brandNameAr\`) in Arabic UI/messages/notifications and English brand "${BRAND_NAME}" (\`brandName\`) in English UI/messages (if any). Order numbers use prefix \`${ORDER_NUMBER_PREFIX}-\` (e.g. \`${ORDER_NUMBER_PREFIX}-482910\`). Android urgent FCM channel ID: \`engzz_urgent_alerts\`.`,
+    `- Public App Settings (Breaking Change): \`GET /api/v1/customer/app-settings\` was removed and moved to \`GET /api/v1/app-settings\` (public, no auth, shared across all apps/roles). It now returns \`brandName\` ("${BRAND_NAME}") and \`brandNameAr\` ("${BRAND_NAME_AR}") alongside support contacts, terms URL, minimum order, and delivery time settings.`,
     `- Currency: All monetary values are integer piasters (100 piasters = 1 EGP).`,
-    `- Localization: Arabic-only \`name\` fields (no \`nameAr\` / \`nameEn\`).`,
+    `- Localization & API Messages (Egyptian Arabic): Arabic-only \`name\` fields (no \`nameAr\` / \`nameEn\`). All user-facing API messages (\`message\`, \`error.message\`, \`error.details.fieldErrors\`, \`error.details.formErrors\`, and notification titles/bodies) are returned ready-to-display in friendly Egyptian Arabic. Render \`error.message\` and field-level \`error.details.fieldErrors\` directly in the UI instead of overriding them with hardcoded MSA fallbacks.`,
     `- Digits: Numeric inputs (phones, OTPs, barcodes, dates, times, coordinates, IDs, quantities) accept Arabic-Indic (٠-٩), Extended Arabic-Indic (۰-۹), and ASCII digits.`,
     `- Service Coverage: GeoJSON-backed regions (Markaz Nabroh & Sersaq). Out-of-coverage coordinates return 400 \`LOCATION_OUT_OF_SUPPORT\`.`,
-    `- Standard error format: { "error": { "code": "ERROR_CODE", "message": "Human message", "details": {} } }`,
+    `- Standard error format: { "error": { "code": "ERROR_CODE", "message": "Egyptian Arabic user message", "details": { "formErrors": [], "fieldErrors": {} } } }`,
   ];
 
   if (audience === "customer") {
@@ -882,16 +541,7 @@ export function buildPostmanCollection(
 ): PostmanCollection {
   const spec = options?.spec ?? buildOpenApiSpec();
   const baseUrl = (options?.baseUrl ?? "http://localhost:4000").replace(/\/+$/, "");
-  const folderOrder =
-    audience === "customer"
-      ? CUSTOMER_FOLDER_ORDER
-      : audience === "store"
-        ? STORE_FOLDER_ORDER
-        : audience === "shipping-company"
-          ? SHIPPING_COMPANY_FOLDER_ORDER
-          : audience === "driver"
-            ? DRIVER_FOLDER_ORDER
-            : ADMIN_FOLDER_ORDER;
+  const folderOrder = getFolderOrder(audience);
   const folderMap = new Map<string, PostmanRequestItem[]>(
     folderOrder.map((name) => [name, []]),
   );
@@ -902,16 +552,7 @@ export function buildPostmanCollection(
       const operation = (pathItem as Record<string, OpenApiOperation | undefined>)[method];
       if (!operation) continue;
       const tag = operation.tags?.[0] ?? "";
-      const folderName =
-        audience === "customer"
-          ? resolveCustomerFolder(path, tag)
-          : audience === "store"
-            ? resolveStoreFolder(path, tag)
-            : audience === "shipping-company"
-              ? resolveShippingCompanyFolder(path, tag)
-              : audience === "driver"
-                ? resolveDriverFolder(path, tag)
-                : resolveAdminFolder(path, tag);
+      const folderName = resolveAudienceFolder(audience, path, tag);
       if (!folderName) continue;
 
       const list = folderMap.get(folderName) ?? [];

@@ -103,7 +103,7 @@ export async function sendPushToUsers(input: PushNotificationInput): Promise<voi
     android: {
       priority: "high",
       notification: input.highPrioritySound
-        ? { sound: "default", channelId: "otlob_in_urgent_alerts" }
+        ? { sound: "default", channelId: "engzz_urgent_alerts" }
         : undefined,
     },
   });

@@ -106,7 +106,7 @@ describe("unavailable product prices for customers", () => {
               commissionPiasters: 500,
               isAvailable: false,
               unavailableReason: "PRODUCT_PAUSED",
-              unavailableMessage: "أوقف المتجر هذا المنتج مؤقتاً",
+              unavailableMessage: "المحل وقّف المنتج ده مؤقتاً",
               imageUrl: null,
             },
           ],

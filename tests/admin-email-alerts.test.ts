@@ -24,9 +24,9 @@ const ALL_SAMPLE_ALERTS: AdminAlertEmailInput[] = [
   {
     event: ADMIN_ALERT_EMAIL_EVENTS.STORE_NO_RESPONSE,
     parentOrderId: 42,
-    orderNumber: "OI-482910",
+    orderNumber: "EZ-482910",
     stopId: 88,
-    stopCode: "OI-482910-1",
+    stopCode: "EZ-482910-1",
     storeId: 1,
     storeName: "سوبر ماركت البركة",
     storePhone: "01055551111",
@@ -37,7 +37,7 @@ const ALL_SAMPLE_ALERTS: AdminAlertEmailInput[] = [
   {
     event: ADMIN_ALERT_EMAIL_EVENTS.ORDER_CANCELLED_NO_REPLACEMENT,
     parentOrderId: 42,
-    orderNumber: "OI-482910",
+    orderNumber: "EZ-482910",
     oldStoreName: "سوبر ماركت البركة",
     cancelReason: "لم يتمكن أي متجر من توفير أصناف الطلب",
   },
@@ -66,7 +66,7 @@ const ALL_SAMPLE_ALERTS: AdminAlertEmailInput[] = [
     event: ADMIN_ALERT_EMAIL_EVENTS.ORDER_ISSUE_CREATED,
     issueId: 4,
     parentOrderId: 42,
-    orderNumber: "OI-482910",
+    orderNumber: "EZ-482910",
     orderStopId: 88,
     issueType: ORDER_ISSUE_TYPES.MISSING_ITEM,
     description: "اللبن غير موجود",
@@ -95,7 +95,7 @@ const ALL_SAMPLE_ALERTS: AdminAlertEmailInput[] = [
   {
     event: ADMIN_ALERT_EMAIL_EVENTS.DELIVERY_FAILED,
     parentOrderId: 42,
-    orderNumber: "OI-482910",
+    orderNumber: "EZ-482910",
     driverId: 17,
     reason: DELIVERY_FAILURE_REASONS.CUSTOMER_REFUSED,
     note: "رفض الاستلام عند الباب",
@@ -107,9 +107,9 @@ const ALL_SAMPLE_ALERTS: AdminAlertEmailInput[] = [
   {
     event: ADMIN_ALERT_EMAIL_EVENTS.GEOFENCE_SOFT_WARNING,
     parentOrderId: 42,
-    orderNumber: "OI-482910",
+    orderNumber: "EZ-482910",
     stopId: 88,
-    stopCode: "OI-482910-1",
+    stopCode: "EZ-482910-1",
     storeName: "سوبر ماركت البركة",
     driverId: 17,
     distanceMeters: 450,
@@ -121,17 +121,17 @@ describe("admin email alerts", () => {
   it("normalizes, deduplicates, and caps adminAlertEmails at 20 addresses", () => {
     const parsed = settingsPatchBody.parse({
       adminAlertEmails: [
-        "  OPS@OtlobIn.EG ",
-        "ops@otlobin.eg",
-        "Alerts@OtlobIn.EG",
+        "  OPS@Engzz.Site ",
+        "ops@engzz.site",
+        "Alerts@Engzz.Site",
       ],
     });
-    assert.deepEqual(parsed.adminAlertEmails, ["ops@otlobin.eg", "alerts@otlobin.eg"]);
+    assert.deepEqual(parsed.adminAlertEmails, ["ops@engzz.site", "alerts@engzz.site"]);
 
-    const twenty = Array.from({ length: 20 }, (_, idx) => `admin${idx}@otlobin.eg`);
+    const twenty = Array.from({ length: 20 }, (_, idx) => `admin${idx}@engzz.site`);
     assert.equal(settingsPatchBody.safeParse({ adminAlertEmails: twenty }).success, true);
 
-    const twentyOne = [...twenty, "extra@otlobin.eg"];
+    const twentyOne = [...twenty, "extra@engzz.site"];
     assert.equal(settingsPatchBody.safeParse({ adminAlertEmails: twentyOne }).success, false);
     assert.equal(settingsPatchBody.safeParse({ adminAlertEmails: ["not-an-email"] }).success, false);
   });
@@ -174,9 +174,9 @@ describe("admin email alerts", () => {
       {
         event: ADMIN_ALERT_EMAIL_EVENTS.GEOFENCE_SOFT_WARNING,
         parentOrderId: 42,
-        orderNumber: "OI-482910",
+        orderNumber: "EZ-482910",
         stopId: 88,
-        stopCode: "OI-482910-1",
+        stopCode: "EZ-482910-1",
         storeName: "متجر",
         driverId: 17,
         distanceMeters: 520,
@@ -184,8 +184,8 @@ describe("admin email alerts", () => {
       },
       fixedNow,
     );
-    assert.ok(returnGeofence.subject.includes("إرجاع للمتجر"));
-    assert.ok(returnGeofence.html.includes("إرجاع للمتجر"));
+    assert.ok(returnGeofence.subject.includes("إرجاع للمحل"));
+    assert.ok(returnGeofence.html.includes("إرجاع للمحل"));
 
     const autoBanContent = buildAdminAlertEmailContent(ALL_SAMPLE_ALERTS[7], fixedNow);
     assert.ok(autoBanContent.subject.includes("حظر تلقائي"));
@@ -197,7 +197,7 @@ describe("admin email alerts", () => {
         event: ADMIN_ALERT_EMAIL_EVENTS.ORDER_ISSUE_CREATED,
         issueId: 99,
         parentOrderId: 42,
-        orderNumber: "OI-482910",
+        orderNumber: "EZ-482910",
         orderStopId: null,
         issueType: ORDER_ISSUE_TYPES.DAMAGED,
         description: xssPayload,
@@ -233,7 +233,7 @@ describe("admin email alerts", () => {
 
     const disabledEvent = await sendAdminAlertEmail(sample, {
       getSettings: async () => ({
-        adminAlertEmails: ["ops@otlobin.eg"],
+        adminAlertEmails: ["ops@engzz.site"],
         adminAlertEmailEvents: [ADMIN_ALERT_EMAIL_EVENTS.STORE_JOIN_REQUEST],
       }),
       isConfigured: () => true,
@@ -246,7 +246,7 @@ describe("admin email alerts", () => {
 
     const unconfigured = await sendAdminAlertEmail(sample, {
       getSettings: async () => ({
-        adminAlertEmails: ["ops@otlobin.eg"],
+        adminAlertEmails: ["ops@engzz.site"],
         adminAlertEmailEvents: [...DEFAULT_ADMIN_ALERT_EMAIL_EVENTS],
       }),
       isConfigured: () => false,
@@ -260,7 +260,7 @@ describe("admin email alerts", () => {
     let capturedTo: string[] = [];
     const sent = await sendAdminAlertEmail(sample, {
       getSettings: async () => ({
-        adminAlertEmails: ["ops@otlobin.eg", "admin@otlobin.eg"],
+        adminAlertEmails: ["ops@engzz.site", "admin@engzz.site"],
         adminAlertEmailEvents: [...DEFAULT_ADMIN_ALERT_EMAIL_EVENTS],
       }),
       isConfigured: () => true,
@@ -271,11 +271,11 @@ describe("admin email alerts", () => {
     });
     assert.equal(sent, true);
     assert.equal(sendCalls, 1);
-    assert.deepEqual(capturedTo, ["ops@otlobin.eg", "admin@otlobin.eg"]);
+    assert.deepEqual(capturedTo, ["ops@engzz.site", "admin@engzz.site"]);
 
     const sendFailed = await sendAdminAlertEmail(sample, {
       getSettings: async () => ({
-        adminAlertEmails: ["ops@otlobin.eg"],
+        adminAlertEmails: ["ops@engzz.site"],
         adminAlertEmailEvents: [...DEFAULT_ADMIN_ALERT_EMAIL_EVENTS],
       }),
       isConfigured: () => true,
@@ -303,7 +303,7 @@ describe("admin email alerts", () => {
       id: 1,
       minOrderEnabled: true,
       fallbackCommissionBps: 1000,
-      adminAlertEmails: ["ops@otlobin.eg"],
+      adminAlertEmails: ["ops@engzz.site"],
       adminAlertEmailEvents: [...DEFAULT_ADMIN_ALERT_EMAIL_EVENTS],
     };
 

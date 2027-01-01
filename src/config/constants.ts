@@ -246,9 +246,9 @@ export const GOODS_TAKEN_STOP_STATUSES = [
 
 export const CAIRO_TIMEZONE = "Africa/Cairo";
 
-export const BRAND_NAME = "Otlob-In";
-export const BRAND_NAME_AR = "أطلب إن";
-export const ORDER_NUMBER_PREFIX = "OI";
+export const BRAND_NAME = "EngZz";
+export const BRAND_NAME_AR = "إنجز";
+export const ORDER_NUMBER_PREFIX = "EZ";
 
 export const ADMIN_ALERT_EMAIL_EVENTS = {
   STORE_NO_RESPONSE: "store_no_response",

@@ -39,26 +39,6 @@ export const notificationsResponses: EndpointResponsesMap = {
       status: 200,
       statusText: "OK",
       schema: listNotificationsResponseSchema,
-      body: {
-        notifications: [
-          {
-            id: 24,
-            type: "order:driver_assigned",
-            body: "تم تعيين مندوب توصيل للطلب OI-482910",
-            createdAt: "2026-12-27T14:20:00.000Z",
-            readAt: null,
-          },
-          {
-            id: 23,
-            type: "commission:claim_accepted",
-            body: "تم قبول مطالبة العمولة بمبلغ 125.00 جنيه",
-            createdAt: "2026-12-26T18:00:00.000Z",
-            readAt: "2026-12-26T18:10:00.000Z",
-          },
-        ],
-        nextCursor: 23,
-        unreadCount: 1,
-      },
     },
   ],
   "POST /api/v1/notifications/{id}/read": [
@@ -67,15 +47,6 @@ export const notificationsResponses: EndpointResponsesMap = {
       status: 200,
       statusText: "OK",
       schema: markNotificationReadResponseSchema,
-      body: {
-        notification: {
-          id: 24,
-          type: "order:driver_assigned",
-          body: "تم تعيين مندوب توصيل للطلب OI-482910",
-          createdAt: "2026-12-27T14:20:00.000Z",
-          readAt: "2026-12-27T14:25:00.000Z",
-        },
-      },
     },
   ],
   "POST /api/v1/notifications/read-all": [
@@ -84,9 +55,6 @@ export const notificationsResponses: EndpointResponsesMap = {
       status: 200,
       statusText: "OK",
       schema: markAllNotificationsReadResponseSchema,
-      body: {
-        updated: 3,
-      },
     },
   ],
 };

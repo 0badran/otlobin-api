@@ -1,7 +1,8 @@
 import { and, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
-import { ADMIN_ALERT_EMAIL_EVENTS, BRAND_NAME_AR } from "../config/constants.ts";
+import { ADMIN_ALERT_EMAIL_EVENTS } from "../config/constants.ts";
 import { db } from "../db/index.ts";
 import { stores } from "../db/schema/index.ts";
+import { MESSAGES } from "../locales/ar.ts";
 import { sendAdminAlertEmail } from "../services/email.service.ts";
 import { emitAndPushToAdmins, logger } from "../services/notification.service.ts";
 import {
@@ -95,8 +96,14 @@ export async function processStoreReliability(
         minRatioPercent: STORE_RELIABILITY_MIN_RATIO_PERCENT,
       },
       {
-        title: `${BRAND_NAME_AR} - محل غير مستقر`,
-        body: `المحل ${row.storeName} رفض أو ترك ${row.lostStops} من ${row.receivedStops} طلب (${row.lostRatioPercent}%) خلال ${STORE_RELIABILITY_WINDOW_DAYS} أيام`,
+        title: MESSAGES.notifications.adminStoreReliabilityTitle,
+        body: MESSAGES.notifications.adminStoreReliabilityBody(
+          row.storeName,
+          row.lostStops,
+          row.receivedStops,
+          row.lostRatioPercent,
+          STORE_RELIABILITY_WINDOW_DAYS,
+        ),
       },
     );
     await sendAdminAlertEmail({

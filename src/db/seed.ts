@@ -319,7 +319,7 @@ export async function seedDatabase(): Promise<void> {
     .insert(users)
     .values({
       phone: "01000000001",
-      name: "Otlob In Admin",
+      name: "EngZz Admin",
       passwordHash: adminPasswordHash,
       role: USER_ROLES.ADMIN,
     })
@@ -341,11 +341,11 @@ export async function seedDatabase(): Promise<void> {
 if (import.meta.main) {
   seedDatabase()
     .then(async () => {
-      console.log("Otlob In seed completed successfully.");
+      console.log("EngZz seed completed successfully.");
       await pool.end();
     })
     .catch(async (err) => {
-      console.error("Otlob In seed failed:", err);
+      console.error("EngZz seed failed:", err);
       await pool.end();
       process.exit(1);
     });

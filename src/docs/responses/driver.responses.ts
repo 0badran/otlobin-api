@@ -157,7 +157,7 @@ const SAMPLE_ADDRESS_SNAPSHOT = {
 
 const SAMPLE_PARENT_ORDER = {
   id: 42,
-  orderNumber: "OI-482910",
+  orderNumber: "EZ-482910",
   customerId: 9,
   driverId: 17,
   driverAssignedAt: "2026-12-27T14:05:00.000Z",
@@ -197,19 +197,6 @@ export const driverResponses: EndpointResponsesMap = {
       status: 200,
       statusText: "OK",
       schema: z.object({ driverProfile: driverProfileRowSchema }).strict(),
-      body: {
-        driverProfile: {
-          id: 12,
-          userId: 17,
-          vehicleType: "motorcycle",
-          isAvailable: true,
-          currentLat: 31.0962,
-          currentLng: 31.3021,
-          lastLocationAt: "2026-12-27T14:15:00.000Z",
-          photoUrl: "/uploads/drivers/driver-17.webp",
-          birthDate: "1998-05-14",
-        },
-      },
     },
   ],
   "GET /api/v1/driver/orders/active": [
@@ -236,7 +223,7 @@ export const driverResponses: EndpointResponsesMap = {
                 id: 88,
                 parentOrderId: 42,
                 storeId: 1,
-                stopCode: "OI-482910-1",
+                stopCode: "EZ-482910-1",
                 sequenceOrder: 1,
                 status: "accepted",
                 customerResolutionPending: false,
@@ -291,7 +278,7 @@ export const driverResponses: EndpointResponsesMap = {
                 id: 88,
                 parentOrderId: 42,
                 storeId: 1,
-                stopCode: "OI-482910-1",
+                stopCode: "EZ-482910-1",
                 sequenceOrder: 1,
                 status: "picked_up",
                 customerResolutionPending: false,
@@ -343,17 +330,6 @@ export const driverResponses: EndpointResponsesMap = {
           storeId: z.number().int(),
         })
         .strict(),
-      body: {
-        stopId: 88,
-        stopCode: "OI-482910-1",
-        storeName: "سوبر ماركت البركة",
-        driverPayStorePiasters: 8100,
-        pickupCode: "1234",
-        distanceMeters: 35,
-        isOutOfGeofence: false,
-        parentOrderId: 42,
-        storeId: 1,
-      },
     },
   ],
   "POST /api/v1/driver/stops/{stopId}/arrive-return": [
@@ -374,17 +350,6 @@ export const driverResponses: EndpointResponsesMap = {
           storeId: z.number().int(),
         })
         .strict(),
-      body: {
-        stopId: 88,
-        stopCode: "OI-482910-1",
-        storeName: "سوبر ماركت البركة",
-        driverPayStorePiasters: 8100,
-        returnCode: "4321",
-        distanceMeters: 35,
-        isOutOfGeofence: false,
-        parentOrderId: 42,
-        storeId: 1,
-      },
     },
   ],
   "POST /api/v1/driver/orders/{parentOrderId}/deliver": [
@@ -393,7 +358,6 @@ export const driverResponses: EndpointResponsesMap = {
       status: 200,
       statusText: "OK",
       schema: z.object({ order: fullParentOrderRowSchema }).strict(),
-      body: { order: SAMPLE_PARENT_ORDER },
     },
   ],
   "POST /api/v1/driver/orders/{parentOrderId}/fail-delivery": [
@@ -417,14 +381,6 @@ export const driverResponses: EndpointResponsesMap = {
           addedDebtPiasters: z.number().int(),
         })
         .strict(),
-      body: {
-        order: { ...SAMPLE_PARENT_ORDER, status: "returning", deliveredAt: null },
-        returningStops: [
-          { stopId: 88, storeId: 1, stopCode: "OI-482910-1" },
-        ],
-        customerAutoBanned: false,
-        addedDebtPiasters: 1500,
-      },
     },
   ],
   "GET /api/v1/driver/profile": [
@@ -433,22 +389,6 @@ export const driverResponses: EndpointResponsesMap = {
       status: 200,
       statusText: "OK",
       schema: z.object({ profile: driverProfileViewSchema }).strict(),
-      body: {
-        profile: {
-          id: 17,
-          name: "محمود السيد",
-          phone: "01098765432",
-          hasDefaultPassword: false,
-          vehicleType: "motorcycle",
-          isAvailable: true,
-          photoUrl: "/uploads/drivers/driver-17.webp",
-          birthDate: "1998-05-14",
-          currentLat: 31.0962,
-          currentLng: 31.3021,
-          lastLocationAt: "2026-12-27T14:15:00.000Z",
-          age: 28,
-        },
-      },
     },
   ],
   "PATCH /api/v1/driver/profile": [
@@ -457,22 +397,6 @@ export const driverResponses: EndpointResponsesMap = {
       status: 200,
       statusText: "OK",
       schema: z.object({ profile: driverProfileViewSchema }).strict(),
-      body: {
-        profile: {
-          id: 17,
-          name: "محمود السيد",
-          phone: "01098765432",
-          hasDefaultPassword: false,
-          vehicleType: "motorcycle",
-          isAvailable: true,
-          photoUrl: "/uploads/drivers/driver-17.webp",
-          birthDate: "1998-05-14",
-          currentLat: 31.0962,
-          currentLng: 31.3021,
-          lastLocationAt: "2026-12-27T14:15:00.000Z",
-          age: 28,
-        },
-      },
     },
   ],
   "POST /api/v1/driver/profile/photo": [
@@ -481,7 +405,6 @@ export const driverResponses: EndpointResponsesMap = {
       status: 200,
       statusText: "OK",
       schema: z.object({ photoUrl: z.string() }).strict(),
-      body: { photoUrl: "/uploads/drivers/driver-17.webp" },
     },
   ],
   "PATCH /api/v1/driver/password": [
@@ -496,11 +419,6 @@ export const driverResponses: EndpointResponsesMap = {
           hasDefaultPassword: z.literal(false),
         })
         .strict(),
-      body: {
-        message: "تم تغيير كلمة المرور بنجاح",
-        requiresRelogin: false,
-        hasDefaultPassword: false,
-      },
     },
   ],
 };
