@@ -148,6 +148,8 @@ export const orderStops = pgTable("order_stops", {
   storeViewedAt: timestamp("store_viewed_at", { withTimezone: true }),
   reminder1mSentAt: timestamp("reminder_1m_sent_at", { withTimezone: true }),
   reminder3mSentAt: timestamp("reminder_3m_sent_at", { withTimezone: true }),
+  /** When admins were notified that the store did not respond within the SLA window. */
+  adminSlaNotifiedAt: timestamp("admin_sla_notified_at", { withTimezone: true }),
   slaDeadlineAt: timestamp("sla_deadline_at", { withTimezone: true }).notNull(),
   respondedAt: timestamp("responded_at", { withTimezone: true }),
   driverArrivedAt: timestamp("driver_arrived_at", { withTimezone: true }),
@@ -167,6 +169,12 @@ export const orderStops = pgTable("order_stops", {
    * from bouncing around the category.
    */
   replacementAttempt: integer("replacement_attempt").notNull().default(0),
+  /**
+   * Original customer-facing store name when this stop was created as a replacement for a
+   * rejected or reassigned stop. Carried forward across chained replacements so the customer
+   * is only notified once a replacement store actually accepts, naming the store they ordered from.
+   */
+  replacedFromStoreName: varchar("replaced_from_store_name", { length: 160 }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });

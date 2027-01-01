@@ -11,6 +11,7 @@
     "dev": "node --watch --env-file=.env src/server.ts",
     "start": "node --env-file=.env src/server.ts",
     "typecheck": "tsc --noEmit",
+    "test": "node --env-file=.env --test",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate && echo \"\"",
     "db:seed": "node --env-file=.env src/db/seed.ts",

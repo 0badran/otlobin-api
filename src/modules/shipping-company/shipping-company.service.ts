@@ -804,23 +804,18 @@ export async function getCompanyStats(companyId: number, from: Date, to: Date) {
       ),
     );
 
-  // The fee and the commission are read from the ledger by the company frozen on the row, on the
-  // same created_at window a claim covers, so both sides of the book agree. Commission is net of the
-  // reversals written when goods came back.
+  // Delivery fees are read from the ledger by the company frozen on the row, on the same
+  // created_at window a claim covers. Platform commission is deducted from the goods subtotal (not
+  // from delivery fees), so the company keeps the full delivery fee as its net revenue.
   const [ledgerRevenue] = await db
     .select({
-      fees: sql<number>`coalesce(sum(${financialLedger.amountPiasters}) filter (where ${financialLedger.entryType} = ${LEDGER_ENTRY_TYPES.DELIVERY_FEE_ACCRUED}), 0)::int`,
-      commission: sql<number>`coalesce(sum(${financialLedger.amountPiasters}) filter (where ${financialLedger.entryType} in (${LEDGER_ENTRY_TYPES.COMMISSION_ACCRUED}, ${LEDGER_ENTRY_TYPES.COMMISSION_REVERSED_RETURN})), 0)::int`,
+      fees: sql<number>`coalesce(sum(${financialLedger.amountPiasters}), 0)::int`,
     })
     .from(financialLedger)
     .where(
       and(
         eq(financialLedger.shippingCompanyId, companyId),
-        inArray(financialLedger.entryType, [
-          LEDGER_ENTRY_TYPES.DELIVERY_FEE_ACCRUED,
-          LEDGER_ENTRY_TYPES.COMMISSION_ACCRUED,
-          LEDGER_ENTRY_TYPES.COMMISSION_REVERSED_RETURN,
-        ]),
+        eq(financialLedger.entryType, LEDGER_ENTRY_TYPES.DELIVERY_FEE_ACCRUED),
         gte(financialLedger.createdAt, from),
         lt(financialLedger.createdAt, to),
       ),
@@ -914,7 +909,6 @@ export async function getCompanyStats(companyId: number, from: Date, to: Date) {
 
   const grossSalesPiasters = delivered?.grossSales ?? 0;
   const deliveryFeesPiasters = ledgerRevenue?.fees ?? 0;
-  const commissionPiasters = ledgerRevenue?.commission ?? 0;
   const lostDeliveryFeesPiasters = returnedOrders.reduce((sum, r) => sum + Number(r.fee), 0);
   const settledPiasters = owed?.settled ?? 0;
 
@@ -929,7 +923,7 @@ export async function getCompanyStats(companyId: number, from: Date, to: Date) {
     sales: {
       grossSalesPiasters,
       deliveryFeesPiasters,
-      netToCompanyPiasters: deliveryFeesPiasters - commissionPiasters,
+      netToCompanyPiasters: deliveryFeesPiasters,
     },
     returns: {
       stops: returns?.stops ?? 0,

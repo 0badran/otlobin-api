@@ -852,7 +852,7 @@ export const shippingCompanyResponses: EndpointResponsesMap = {
           sales: {
             grossSalesPiasters: 420000,
             deliveryFeesPiasters: 72000,
-            netToCompanyPiasters: 59500,
+            netToCompanyPiasters: 72000,
           },
           returns: {
             stops: 3,

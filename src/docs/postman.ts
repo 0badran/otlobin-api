@@ -720,6 +720,7 @@ function buildVariables(audience: PostmanAudience, baseUrl: string): PostmanVari
       { key: "shippingCompanyId", value: "1", type: "string" },
       { key: "driverId", value: "1", type: "string" },
       { key: "orderId", value: "1", type: "string" },
+      { key: "stopId", value: "1", type: "string" },
       { key: "claimId", value: "1", type: "string" },
       { key: "issueId", value: "1", type: "string" },
       { key: "customerId", value: "1", type: "string" },
@@ -780,6 +781,7 @@ function buildDescription(audience: PostmanAudience): string {
       `- Single-device: Customer accounts allow one active session at a time.`,
       `- Registration: verify-otp returns registrationToken for new emails; finish with POST /api/v1/auth/customer/register.`,
       `- Apple Sign-In: Displayed on Apple devices only by the frontend.`,
+      `- Store change notifications: \`order:store_changed\` is sent to the customer only after a replacement store accepts the stop (never while the replacement stop is still awaiting confirmation).`,
     ].join("\n");
   }
 
@@ -814,6 +816,8 @@ function buildDescription(audience: PostmanAudience): string {
       ...common,
       `- Single-device: Admin accounts allow one active session at a time.`,
       `- Scope: Platform settings, catalog moderation, stores, join requests, orders, returns, issues, shipping companies, and commission claims.`,
+      `- Store SLA escalation: After \`storeSlaMinutes\` expire without a store response, the stop stays \`awaiting_store\` and \`admin:store_no_response\` is emitted only to active admins (on \`user:<adminId>\`, FCM push, and saved in \`notifications\`). Shipping companies never receive it. Use \`GET /api/v1/admin/stops/overdue\` to list overdue stops after refresh and \`POST /api/v1/admin/stops/{{stopId}}/reassign-store\` (allowed only after \`slaDeadlineAt <= now\`) to move the stop to the next matching store.`,
+      `- Admin email alerts: Configure \`adminAlertEmails\` (up to 20 deduplicated lowercase addresses) and \`adminAlertEmailEvents\` via \`GET/PATCH /api/v1/admin/settings\`. Both fields are admin-only and hidden from \`shipping_company\` and customer endpoints.`,
     ].join("\n");
   }
 
@@ -824,8 +828,8 @@ function buildDescription(audience: PostmanAudience): string {
     `- Multi-device: Store accounts support concurrent devices. Use POST /api/v1/auth/logout-all (with password) to sign out other devices.`,
     `- Timezone: Working hours and return date filters (from/to) use Africa/Cairo.`,
     `- Password reset/change does not revoke other sessions automatically.`,
-    `- Order privacy: Store responses only expose this store's own stop amounts (on \`stop\`). \`parentOrder\`/\`order\`/\`updatedParent\` never return \`totalCustomerDuePiasters\`, parent subtotals, delivery fees, debt, \`stopsCount\`, platform commission, \`sequenceOrder\`, \`replacementAttempt\`, \`allPickedUp\`, \`addressSnapshot\`, \`customerId\`, or \`idempotency*\` fields. Item \`notes\` are also excluded from store responses.`,
-    `- Realtime SLA timeout event: \`store:stop_timeout\` is emitted (with FCM push + saved in-app notification) to \`store:<storeId>\` when a stop expires, with payload \`{ stopId, stopCode, parentOrderId, orderNumber, reason }\`.`,
+    `- Order privacy: Store responses only expose this store's own stop amounts (on \`stop\`). \`parentOrder\`/\`order\`/\`updatedParent\` never return \`totalCustomerDuePiasters\`, parent subtotals, delivery fees, debt, \`stopsCount\`, platform commission, \`sequenceOrder\`, \`replacementAttempt\`, \`replacedFromStoreName\`, \`allPickedUp\`, \`addressSnapshot\`, \`customerId\`, or \`idempotency*\` fields. Item \`notes\` are also excluded from store responses.`,
+    `- Realtime stop reassignment event: \`store:stop_reassigned\` is emitted (with FCM push + saved in-app notification) to \`store:<storeId>\` when an admin reassigns or drops an unresponsive stop, with payload \`{ stopId, stopCode, parentOrderId, orderNumber, reason, replaced }\`.`,
   ].join("\n");
 }
 

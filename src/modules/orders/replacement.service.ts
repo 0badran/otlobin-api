@@ -221,6 +221,7 @@ export interface StopRejectionResult {
   newStatus: string;
   order: OrderRow;
   oldStoreName: string;
+  customerStoreName: string;
   replacement: {
     newStopId: number;
     storeId: number;
@@ -258,6 +259,9 @@ export async function rejectStopWithReplacement(
     .select({ name: stores.name })
     .from(stores)
     .where(eq(stores.id, params.stop.storeId));
+
+  const oldStoreName = oldStore?.name ?? "";
+  const customerStoreName = params.stop.replacedFromStoreName ?? oldStoreName;
 
   await tx
     .update(orderStops)
@@ -305,6 +309,7 @@ export async function rejectStopWithReplacement(
           commissionPiasters: match.commissionPiasters,
           driverPayStorePiasters: match.driverPayStorePiasters,
           replacementAttempt: params.stop.replacementAttempt + 1,
+          replacedFromStoreName: customerStoreName || null,
           slaDeadlineAt: new Date(now.getTime() + params.storeSlaMinutes * 60 * 1000),
         })
         .returning();
@@ -337,7 +342,8 @@ export async function rejectStopWithReplacement(
     previousStatus: sync.previousStatus,
     newStatus: sync.newStatus,
     order: sync.order,
-    oldStoreName: oldStore?.name ?? "",
+    oldStoreName,
+    customerStoreName,
     replacement,
     orderCancelled: sync.newStatus === PARENT_ORDER_STATUSES.CANCELLED,
   };

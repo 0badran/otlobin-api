@@ -24,6 +24,7 @@ import { validate } from "../../middlewares/validate.middleware.ts";
 import {
   announceStopRejection,
   notifyCustomerItemDecisionResolved,
+  notifyCustomerStoreChanged,
   notifyOrderStatusChanged,
 } from "../../services/notification.service.ts";
 import { rejectStopWithReplacement } from "../orders/replacement.service.ts";
@@ -54,19 +55,24 @@ export const storeStopsRouter = Router();
 
 /**
  * Projects an order stop down to the store's own data, stripping internal platform commission
- * and multi-store sequence / replacement metadata (`sequenceOrder`, `replacementAttempt`).
+ * and multi-store sequence / replacement metadata (`sequenceOrder`, `replacementAttempt`,
+ * `replacedFromStoreName`).
  */
 export function stripStopCommission<
   T extends {
     commissionPiasters: number;
     sequenceOrder: number;
     replacementAttempt: number;
+    replacedFromStoreName: string | null;
+    adminSlaNotifiedAt: Date | null;
   },
 >(stop: T) {
   const {
     commissionPiasters: _commission,
     sequenceOrder: _sequenceOrder,
     replacementAttempt: _replacementAttempt,
+    replacedFromStoreName: _replacedFromStoreName,
+    adminSlaNotifiedAt: _adminSlaNotifiedAt,
     ...safeStop
   } = stop;
   return safeStop;
@@ -352,13 +358,29 @@ storeStopsRouter.post(
         now,
       });
 
-      return { kind: "accepted" as const, sync, unavailability, storeName };
+      return {
+        kind: "accepted" as const,
+        sync,
+        unavailability,
+        storeName,
+        replacedFromStoreName: stop.replacedFromStoreName,
+      };
     });
 
     if (outcome.kind === "rejected") {
       await announceStopRejection(outcome.rejection);
       res.json({ order: toStoreParentOrderSummary(outcome.rejection.order), rejected: true });
       return;
+    }
+
+    if (outcome.replacedFromStoreName) {
+      await notifyCustomerStoreChanged({
+        customerId: outcome.sync.order.customerId,
+        parentOrderId: outcome.sync.order.id,
+        orderNumber: outcome.sync.order.orderNumber,
+        oldStoreName: outcome.replacedFromStoreName,
+        newStoreName: outcome.storeName,
+      });
     }
 
     if (outcome.unavailability) {

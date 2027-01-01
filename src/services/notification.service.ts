@@ -1,9 +1,9 @@
 import { cert, getApps, initializeApp } from "firebase-admin/app";
 import { getMessaging, type Messaging } from "firebase-admin/messaging";
 import { and, eq, inArray } from "drizzle-orm";
-import pino from "pino";
 import { env } from "../config/env.ts";
 import {
+  ADMIN_ALERT_EMAIL_EVENTS,
   BRAND_NAME,
   BRAND_NAME_AR,
   DELIVERY_FAILURE_REASONS,
@@ -23,13 +23,13 @@ import {
 } from "../db/schema/index.ts";
 import { MESSAGES } from "../locales/ar.ts";
 import { getSocketIO } from "../realtime/socket.ts";
+import { sendAdminAlertEmail } from "./email.service.ts";
 import { isStopDropped } from "./order-lifecycle.service.ts";
+import { logger } from "../utils/logger.ts";
 import { orderAreaLabel } from "../utils/order-area.ts";
 import type { AddressSnapshot } from "../db/schema/orders.ts";
 
-export const logger = pino({
-  level: "info",
-});
+export { logger };
 
 let firebaseInitialized = false;
 
@@ -997,6 +997,7 @@ export interface StopRejectionAnnouncement {
   };
   newStatus: string;
   oldStoreName: string;
+  customerStoreName?: string;
   replacement: {
     newStopId: number;
     storeId: number;
@@ -1008,10 +1009,15 @@ export interface StopRejectionAnnouncement {
 }
 
 /**
- * Tells everyone who needs to know that a stop left the order: the store that took it over, and the
- * customer, who is told what changed and is never asked about it.
+ * Announces a stop rejection or reassignment. When a replacement store is found, only that store
+ * is notified here — the customer is notified about the store change only once a replacement store
+ * actually accepts the stop. When no replacement is found, the customer is notified immediately
+ * about the removal (naming the original store they ordered from) or order cancellation.
  */
-export async function announceStopRejection(rejection: StopRejectionAnnouncement): Promise<void> {
+export async function announceStopRejection(
+  rejection: StopRejectionAnnouncement,
+  options?: { triggeredByAdmin?: boolean },
+): Promise<void> {
   if (rejection.replacement) {
     await notifyStoreNewStop(
       rejection.replacement.storeId,
@@ -1024,13 +1030,6 @@ export async function announceStopRejection(rejection: StopRejectionAnnouncement
       },
       MESSAGES.notifications.storeReplacementStopTitle,
     );
-    await notifyCustomerStoreChanged({
-      customerId: rejection.order.customerId,
-      parentOrderId: rejection.order.id,
-      orderNumber: rejection.order.orderNumber,
-      oldStoreName: rejection.oldStoreName,
-      newStoreName: rejection.replacement.storeName,
-    });
   } else if (rejection.orderCancelled) {
     await notifyCustomerOrderCancelled({
       customerId: rejection.order.customerId,
@@ -1039,12 +1038,21 @@ export async function announceStopRejection(rejection: StopRejectionAnnouncement
       status: rejection.newStatus,
       cancelReason: rejection.order.cancelReason,
     });
+    if (!options?.triggeredByAdmin) {
+      void sendAdminAlertEmail({
+        event: ADMIN_ALERT_EMAIL_EVENTS.ORDER_CANCELLED_NO_REPLACEMENT,
+        parentOrderId: rejection.order.id,
+        orderNumber: rejection.order.orderNumber,
+        oldStoreName: rejection.oldStoreName,
+        cancelReason: formatCancelReason(rejection.order.cancelReason),
+      });
+    }
   } else {
     await notifyCustomerStoreRemoved({
       customerId: rejection.order.customerId,
       parentOrderId: rejection.order.id,
       orderNumber: rejection.order.orderNumber,
-      storeName: rejection.oldStoreName,
+      storeName: rejection.customerStoreName ?? rejection.oldStoreName,
       totalCustomerDuePiasters: rejection.order.totalCustomerDuePiasters,
     });
   }
@@ -1091,6 +1099,10 @@ export async function notifyAdminsMasterProductDraft(
       ),
     },
   );
+  void sendAdminAlertEmail({
+    event: ADMIN_ALERT_EMAIL_EVENTS.MASTER_PRODUCT_DRAFT,
+    ...input,
+  });
 }
 
 const MASTER_FIELD_LABELS: Record<string, string> = MESSAGES.notifications.masterFieldLabels;
@@ -1168,6 +1180,10 @@ export interface StoreJoinRequestNotice {
   storeName: string;
   ownerPhone: string;
   categoryId: number;
+  phone?: string | null;
+  email?: string | null;
+  ownerName?: string | null;
+  addressText?: string | null;
 }
 
 /**
@@ -1187,6 +1203,120 @@ export async function notifyAdminsStoreJoinRequest(
     {
       title: MESSAGES.notifications.adminStoreJoinRequestTitle,
       body: MESSAGES.notifications.adminStoreJoinRequestBody(input.storeName, input.ownerPhone),
+    },
+  );
+  void sendAdminAlertEmail({
+    event: ADMIN_ALERT_EMAIL_EVENTS.STORE_JOIN_REQUEST,
+    ...input,
+  });
+}
+
+export interface AdminStoreNoResponseNotice {
+  stopId: number;
+  stopCode: string;
+  parentOrderId: number;
+  orderNumber: string;
+  storeId: number;
+  storeName: string;
+  storePhone: string;
+  slaDeadlineAt: Date;
+  minutesWaited: number;
+  replacementAttempt: number;
+}
+
+/**
+ * Alerts active platform admins only (never shipping companies) when a store has not responded
+ * within its SLA window. Persists a notification row for each admin and emits directly to each
+ * admin's `user:<id>` socket room instead of `admin:alerts`.
+ */
+export async function notifyAdminsStoreNoResponse(
+  input: AdminStoreNoResponseNotice,
+): Promise<void> {
+  const admins = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(and(eq(users.role, USER_ROLES.ADMIN), eq(users.isActive, true)));
+  const adminIds = admins.map((admin) => admin.id);
+  if (adminIds.length > 0) {
+    const payload = {
+      stopId: input.stopId,
+      stopCode: input.stopCode,
+      parentOrderId: input.parentOrderId,
+      orderNumber: input.orderNumber,
+      storeId: input.storeId,
+      storeName: input.storeName,
+      storePhone: input.storePhone,
+      slaDeadlineAt: input.slaDeadlineAt,
+      minutesWaited: input.minutesWaited,
+      replacementAttempt: input.replacementAttempt,
+    };
+    const title = MESSAGES.notifications.adminStoreNoResponseTitle;
+    const body = MESSAGES.notifications.adminStoreNoResponseBody(
+      input.storeName,
+      input.stopCode,
+      input.orderNumber,
+      input.minutesWaited,
+    );
+
+    const io = getSocketIO();
+    if (io) {
+      for (const adminId of adminIds) {
+        io.to(`user:${adminId}`).emit("admin:store_no_response", payload);
+      }
+    }
+
+    await db.insert(notifications).values(
+      adminIds.map((userId) => ({
+        userId,
+        type: "admin:store_no_response",
+        body,
+      })),
+    );
+
+    await sendPushToUsers({
+      userIds: adminIds,
+      title,
+      body,
+      highPrioritySound: true,
+      data: { event: "admin:store_no_response", payload: JSON.stringify(payload) },
+    });
+  }
+
+  await sendAdminAlertEmail({
+    event: ADMIN_ALERT_EMAIL_EVENTS.STORE_NO_RESPONSE,
+    ...input,
+  });
+}
+
+export async function notifyStoreReassignedByAdmin(input: {
+  storeId: number;
+  stopId: number;
+  stopCode: string;
+  parentOrderId: number;
+  orderNumber: string;
+  reason: string;
+  replaced: boolean;
+}): Promise<void> {
+  await emitAndPushToStore(
+    input.storeId,
+    "store:stop_reassigned",
+    {
+      stopId: input.stopId,
+      stopCode: input.stopCode,
+      parentOrderId: input.parentOrderId,
+      orderNumber: input.orderNumber,
+      reason: input.reason,
+      replaced: input.replaced,
+    },
+    {
+      title: input.replaced
+        ? MESSAGES.notifications.storeReassignedByAdminTitle
+        : MESSAGES.notifications.storeDroppedByAdminTitle,
+      body: input.replaced
+        ? MESSAGES.notifications.storeReassignedByAdminBody(input.stopCode)
+        : MESSAGES.notifications.storeDroppedByAdminBody(input.stopCode),
+      highPrioritySound: true,
+      persist: true,
     },
   );
 }

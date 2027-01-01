@@ -125,6 +125,7 @@ describe("store parent order privacy projection", () => {
       storeViewedAt: null,
       reminder1mSentAt: null,
       reminder3mSentAt: null,
+      adminSlaNotifiedAt: null,
       slaDeadlineAt: now,
       respondedAt: null,
       driverArrivedAt: null,
@@ -135,6 +136,7 @@ describe("store parent order privacy projection", () => {
       cancelReason: null,
       cancelReasonCode: null,
       replacementAttempt: 1,
+      replacedFromStoreName: "سوبر ماركت البركة",
       createdAt: now,
       updatedAt: now,
     };
@@ -144,6 +146,8 @@ describe("store parent order privacy projection", () => {
     assert.equal("commissionPiasters" in safeStop, false);
     assert.equal("sequenceOrder" in safeStop, false);
     assert.equal("replacementAttempt" in safeStop, false);
+    assert.equal("replacedFromStoreName" in safeStop, false);
+    assert.equal("adminSlaNotifiedAt" in safeStop, false);
     assert.equal(safeStop.subtotalPiasters, 9000);
     assert.equal(safeStop.driverPayStorePiasters, 8100);
     assert.equal(safeStop.storeId, 5);

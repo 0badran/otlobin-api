@@ -1,5 +1,5 @@
 import bcrypt from "bcryptjs";
-import { and, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lt, lte, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Router } from "express";
 import { z } from "zod";
@@ -7,6 +7,7 @@ import {
   BRAND_NAME_AR,
   GOODS_TAKEN_STOP_STATUSES,
   PARENT_ORDER_STATUSES,
+  STOP_CANCEL_REASONS,
   STOP_STATUSES,
   STORE_JOIN_REQUEST_STATUSES,
   STORE_STAFF_ROLES,
@@ -29,6 +30,7 @@ import { requireRoles } from "../../middlewares/auth.middleware.ts";
 import { imageUpload } from "../../middlewares/upload.middleware.ts";
 import { validate } from "../../middlewares/validate.middleware.ts";
 import { disconnectUserSockets } from "../../realtime/socket.ts";
+import { getPlatformSettingsRow } from "../../services/cart-pricing.service.ts";
 import {
   acceptCommissionClaim,
   getClaimDetail,
@@ -40,10 +42,12 @@ import { sendStoreJoinDecisionEmail } from "../../services/email.service.ts";
 import { reverseGeocode } from "../../services/geocoding.service.ts";
 import { deleteUploadedFile, saveCompressedImage } from "../../services/image.service.ts";
 import {
+  announceStopRejection,
   emitAndPushToStore,
   emitAndPushToUser,
   notifyDriverAssigned,
   notifyOrderStatusChanged,
+  notifyStoreReassignedByAdmin,
 } from "../../services/notification.service.ts";
 import {
   listReturnedStops,
@@ -55,11 +59,13 @@ import { MESSAGES } from "../../locales/ar.ts";
 import { badRequest, conflict, notFound } from "../../utils/errors.ts";
 import { orderAreaLabel } from "../../utils/order-area.ts";
 import { resetAccountPasswordToDefault, revokeActiveRefreshTokens } from "../auth/auth.service.ts";
+import { rejectStopWithReplacement } from "../orders/replacement.service.ts";
 import { createShippingCompanyBody } from "../shipping-company/shipping-company.schema.ts";
 import {
   adminClaimListQuery,
   adminIdParam,
   adminOrdersQuerySchema,
+  adminOverdueStopsQuerySchema,
   adminStopIdParam,
   approveStoreJoinRequestBody,
   banCustomerBody,
@@ -68,6 +74,7 @@ import {
   emergencyCancelStopBody,
   productCommissionBody,
   reassignDriverBody,
+  reassignStopStoreBody,
   rejectClaimBody,
   rejectStoreJoinRequestBody,
   returnsQuerySchema,
@@ -785,6 +792,148 @@ adminOperationsRouter.post(
     // Same brief the company assignment sends, so the replacement driver has the stops and amounts.
     await notifyDriverAssigned(orderId, newDriverId);
     res.json({ order: updated });
+  },
+);
+
+adminOperationsRouter.get(
+  "/stops/overdue",
+  requireRoles(USER_ROLES.ADMIN),
+  validate({ query: adminOverdueStopsQuerySchema }),
+  async (req, res) => {
+    const query = req.validatedQuery as z.infer<typeof adminOverdueStopsQuerySchema>;
+    const now = new Date();
+    const settings = await getPlatformSettingsRow();
+    const where = and(
+      eq(orderStops.status, STOP_STATUSES.AWAITING_STORE),
+      lte(orderStops.slaDeadlineAt, now),
+    );
+
+    const [totalRow] = await db
+      .select({ total: sql<number>`count(*)::int` })
+      .from(orderStops)
+      .where(where);
+
+    const rows = await db
+      .select({
+        stopId: orderStops.id,
+        stopCode: orderStops.stopCode,
+        parentOrderId: orderStops.parentOrderId,
+        orderNumber: parentOrders.orderNumber,
+        addressSnapshot: parentOrders.addressSnapshot,
+        storeId: orderStops.storeId,
+        storeName: stores.name,
+        storePhone: stores.phone,
+        categoryName: storeCategories.name,
+        subtotalPiasters: orderStops.subtotalPiasters,
+        replacementAttempt: orderStops.replacementAttempt,
+        storeViewedAt: orderStops.storeViewedAt,
+        slaDeadlineAt: orderStops.slaDeadlineAt,
+        adminSlaNotifiedAt: orderStops.adminSlaNotifiedAt,
+        createdAt: orderStops.createdAt,
+      })
+      .from(orderStops)
+      .innerJoin(parentOrders, eq(orderStops.parentOrderId, parentOrders.id))
+      .innerJoin(stores, eq(orderStops.storeId, stores.id))
+      .innerJoin(storeCategories, eq(stores.categoryId, storeCategories.id))
+      .where(where)
+      .orderBy(asc(orderStops.slaDeadlineAt), asc(orderStops.id))
+      .limit(query.limit)
+      .offset(query.offset);
+
+    res.json({
+      stops: rows.map(({ addressSnapshot, ...row }) => ({
+        ...row,
+        areaName: orderAreaLabel(addressSnapshot),
+        maxReplacementAttempts: settings.storeReplacementAttempts,
+        minutesWaited: Math.max(0, Math.round((now.getTime() - row.createdAt.getTime()) / 60000)),
+        minutesOverdue: Math.max(
+          0,
+          Math.round((now.getTime() - row.slaDeadlineAt.getTime()) / 60000),
+        ),
+      })),
+      total: totalRow?.total ?? 0,
+      limit: query.limit,
+      offset: query.offset,
+    });
+  },
+);
+
+export function assertStopEligibleForAdminReassign(
+  stop: { status: string; slaDeadlineAt: Date },
+  now: Date,
+): void {
+  if (stop.status !== STOP_STATUSES.AWAITING_STORE) {
+    throw badRequest(MESSAGES.admin.stopNotAwaitingStore, "INVALID_STOP_STATE");
+  }
+  if (now.getTime() < stop.slaDeadlineAt.getTime()) {
+    throw badRequest(MESSAGES.admin.stopSlaDeadlineNotReached, "SLA_DEADLINE_NOT_REACHED");
+  }
+}
+
+adminOperationsRouter.post(
+  "/stops/:stopId/reassign-store",
+  requireRoles(USER_ROLES.ADMIN),
+  validate({ params: adminStopIdParam, body: reassignStopStoreBody }),
+  async (req, res) => {
+    const stopId = Number(req.params.stopId);
+    const { reason } = (req.body ?? {}) as z.infer<typeof reassignStopStoreBody>;
+    const effectiveReason = reason ?? MESSAGES.admin.defaultStoreReassignReason;
+    const now = new Date();
+
+    const { rejection, oldStop } = await db.transaction(async (tx) => {
+      const [stop] = await tx
+        .select()
+        .from(orderStops)
+        .where(eq(orderStops.id, stopId))
+        .for("update");
+      if (!stop) {
+        throw notFound(MESSAGES.common.stopNotFound);
+      }
+      assertStopEligibleForAdminReassign(stop, now);
+
+      const [order] = await tx
+        .select()
+        .from(parentOrders)
+        .where(eq(parentOrders.id, stop.parentOrderId))
+        .for("update");
+      if (!order) {
+        throw notFound(MESSAGES.common.orderNotFound);
+      }
+
+      const settings = await getPlatformSettingsRow(tx);
+      const result = await rejectStopWithReplacement(tx, {
+        order,
+        stop,
+        replacementAttempts: settings.storeReplacementAttempts,
+        fallbackCommissionBps: settings.fallbackCommissionBps,
+        storeSlaMinutes: settings.storeSlaMinutes,
+        reason: effectiveReason,
+        reasonCode: STOP_CANCEL_REASONS.STORE_REJECTED,
+        now,
+        actorUserId: req.user!.id,
+        actorRole: req.user!.role,
+      });
+
+      return { rejection: result, oldStop: stop };
+    });
+
+    await notifyStoreReassignedByAdmin({
+      storeId: oldStop.storeId,
+      stopId: oldStop.id,
+      stopCode: oldStop.stopCode,
+      parentOrderId: rejection.order.id,
+      orderNumber: rejection.order.orderNumber,
+      reason: effectiveReason,
+      replaced: rejection.replacement !== null,
+    });
+    await announceStopRejection(rejection, { triggeredByAdmin: true });
+
+    res.json({
+      order: rejection.order,
+      replaced: rejection.replacement !== null,
+      replacement: rejection.replacement,
+      orderCancelled: rejection.orderCancelled,
+    });
   },
 );
 

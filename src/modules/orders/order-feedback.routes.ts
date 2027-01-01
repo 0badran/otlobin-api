@@ -1,7 +1,7 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import { Router } from "express";
 import { z } from "zod";
-import { PARENT_ORDER_STATUSES } from "../../config/constants.ts";
+import { ADMIN_ALERT_EMAIL_EVENTS, PARENT_ORDER_STATUSES } from "../../config/constants.ts";
 import { db } from "../../db/index.ts";
 import {
   orderIssues,
@@ -12,6 +12,7 @@ import {
 import { imageUpload } from "../../middlewares/upload.middleware.ts";
 import { validate } from "../../middlewares/validate.middleware.ts";
 import { customerIssueView } from "../../services/customer-view.service.ts";
+import { sendAdminAlertEmail } from "../../services/email.service.ts";
 import { saveCompressedImage } from "../../services/image.service.ts";
 import { getCustomerOrderOrThrow } from "../../services/order-lifecycle.service.ts";
 import { MESSAGES } from "../../locales/ar.ts";
@@ -163,6 +164,20 @@ orderFeedbackRouter.post(
         photoUrl,
       })
       .returning();
+
+    void sendAdminAlertEmail({
+      event: ADMIN_ALERT_EMAIL_EVENTS.ORDER_ISSUE_CREATED,
+      issueId: issue.id,
+      parentOrderId: orderId,
+      orderNumber: order.orderNumber,
+      orderStopId: issue.orderStopId,
+      issueType: issue.issueType,
+      description: issue.description,
+      customerId: req.user!.id,
+      customerName: req.user!.name,
+      customerPhone: req.user!.phone,
+      hasPhoto: Boolean(issue.photoUrl),
+    });
 
     res.status(201).json({ issue: customerIssueView(issue, order.orderNumber) });
   },

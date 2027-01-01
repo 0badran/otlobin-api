@@ -239,6 +239,27 @@
       "when": 1798588180204,
       "tag": "0033_users_ban_customer_only",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1798634665361,
+      "tag": "0034_puzzling_mojo",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1798641351754,
+      "tag": "0035_normal_adam_warlock",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1798647086388,
+      "tag": "0036_naive_lord_hawal",
+      "breakpoints": true
     }
   ]
 }

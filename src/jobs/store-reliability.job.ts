@@ -1,7 +1,8 @@
 import { and, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
-import { BRAND_NAME_AR } from "../config/constants.ts";
+import { ADMIN_ALERT_EMAIL_EVENTS, BRAND_NAME_AR } from "../config/constants.ts";
 import { db } from "../db/index.ts";
 import { stores } from "../db/schema/index.ts";
+import { sendAdminAlertEmail } from "../services/email.service.ts";
 import { emitAndPushToAdmins, logger } from "../services/notification.service.ts";
 import {
   computeStoreReliability,
@@ -98,6 +99,15 @@ export async function processStoreReliability(
         body: `المحل ${row.storeName} رفض أو ترك ${row.lostStops} من ${row.receivedStops} طلب (${row.lostRatioPercent}%) خلال ${STORE_RELIABILITY_WINDOW_DAYS} أيام`,
       },
     );
+    await sendAdminAlertEmail({
+      event: ADMIN_ALERT_EMAIL_EVENTS.STORE_RELIABILITY_FLAGGED,
+      storeId: row.storeId,
+      storeName: row.storeName,
+      receivedStops: row.receivedStops,
+      lostStops: row.lostStops,
+      lostRatioPercent: row.lostRatioPercent,
+      windowDays: STORE_RELIABILITY_WINDOW_DAYS,
+    });
     notified.push({
       storeId: row.storeId,
       storeName: row.storeName,

@@ -5,6 +5,7 @@ import {
   doublePrecision,
   index,
   integer,
+  jsonb,
   pgTable,
   serial,
   text,
@@ -12,6 +13,10 @@ import {
   uniqueIndex,
   varchar,
 } from "drizzle-orm/pg-core";
+import {
+  DEFAULT_ADMIN_ALERT_EMAIL_EVENTS,
+  type AdminAlertEmailEvent,
+} from "../../config/constants.ts";
 import { orderStops, parentOrders } from "./orders.ts";
 import { stores } from "./stores.ts";
 import { users } from "./users.ts";
@@ -25,7 +30,7 @@ export const platformSettings = pgTable("platform_settings", {
   extraStoreFeePiasters: integer("extra_store_fee_piasters").notNull().default(1000),
   maxStoresPerOrder: integer("max_stores_per_order").notNull().default(4),
   fallbackCommissionBps: integer("fallback_commission_bps").notNull().default(1000),
-  /** How long a store has to answer a stop before the stop counts as rejected. */
+  /** How long a store has to answer a stop before admins are notified to take action. */
   storeSlaMinutes: integer("store_sla_minutes").notNull().default(5),
   /** How many stores one slot of an order may be moved through before the part is dropped. */
   storeReplacementAttempts: integer("store_replacement_attempts").notNull().default(2),
@@ -50,6 +55,11 @@ export const platformSettings = pgTable("platform_settings", {
   supportWhatsapp: varchar("support_whatsapp", { length: 20 }),
   supportEmail: varchar("support_email", { length: 160 }),
   termsUrl: text("terms_url"),
+  adminAlertEmails: jsonb("admin_alert_emails").$type<string[]>().notNull().default([]),
+  adminAlertEmailEvents: jsonb("admin_alert_email_events")
+    .$type<AdminAlertEmailEvent[]>()
+    .notNull()
+    .default([...DEFAULT_ADMIN_ALERT_EMAIL_EVENTS]),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

@@ -1,7 +1,7 @@
 import { asc, eq } from "drizzle-orm";
 import { Router } from "express";
 import { z } from "zod";
-import { USER_ROLES } from "../../config/constants.ts";
+import { USER_ROLES, type UserRole } from "../../config/constants.ts";
 import { db } from "../../db/index.ts";
 import {
   banners,
@@ -39,14 +39,28 @@ const bannerCreateFieldsSchema = z.object({
 
 export const adminConfigRouter = Router();
 
+export function stripAdminOnlySettings<
+  T extends {
+    fallbackCommissionBps: number;
+    adminAlertEmails: string[];
+    adminAlertEmailEvents: unknown[];
+  },
+>(settings: T, role: UserRole | undefined) {
+  if (role === USER_ROLES.ADMIN) {
+    return settings;
+  }
+  const {
+    fallbackCommissionBps: _commission,
+    adminAlertEmails: _alertEmails,
+    adminAlertEmailEvents: _alertEvents,
+    ...publicSettings
+  } = settings;
+  return publicSettings;
+}
+
 adminConfigRouter.get("/settings", async (req, res) => {
   const settings = await getPlatformSettingsRow();
-  if (req.user?.role !== USER_ROLES.ADMIN) {
-    const { fallbackCommissionBps: _commission, ...publicSettings } = settings;
-    res.json({ settings: publicSettings });
-    return;
-  }
-  res.json({ settings });
+  res.json({ settings: stripAdminOnlySettings(settings, req.user?.role) });
 });
 
 adminConfigRouter.patch(

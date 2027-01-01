@@ -1,0 +1,2 @@
+ALTER TABLE "platform_settings" ADD COLUMN "admin_alert_emails" jsonb DEFAULT '[]'::jsonb NOT NULL;--> statement-breakpoint
+ALTER TABLE "platform_settings" ADD COLUMN "admin_alert_email_events" jsonb DEFAULT '["store_no_response","order_cancelled_no_replacement","store_join_request","commission_claim_submitted","order_issue_created","store_reliability_flagged"]'::jsonb NOT NULL;

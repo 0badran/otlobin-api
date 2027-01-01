@@ -1,13 +1,13 @@
 import { and, eq, inArray, isNull, lte, sql } from "drizzle-orm";
-import { BRAND_NAME_AR, STOP_CANCEL_REASONS, STOP_STATUSES } from "../config/constants.ts";
+import { STOP_STATUSES } from "../config/constants.ts";
 import { db } from "../db/index.ts";
 import { orderStops, parentOrders, stores } from "../db/schema/index.ts";
-import { rejectStopWithReplacement } from "../modules/orders/replacement.service.ts";
+import { MESSAGES } from "../locales/ar.ts";
 import { getPlatformSettingsRow } from "../services/cart-pricing.service.ts";
 import {
-  announceStopRejection,
   emitAndPushToStore,
   logger,
+  notifyAdminsStoreNoResponse,
 } from "../services/notification.service.ts";
 import { processDriverPickupNudges } from "./driver-pickup-nudge.job.ts";
 
@@ -78,22 +78,84 @@ async function claimThreeMinuteWarnings(cutoff: Date, now: Date) {
 }
 
 /**
- * PostgreSQL-backed SLA poller using FOR UPDATE SKIP LOCKED. Two things it owns:
+ * Claims stops whose SLA window has expired without a store response and stamps
+ * `adminSlaNotifiedAt` so each stop notifies admins at most once. The stop remains `awaiting_store`
+ * so the store may still respond late or an admin may manually reassign it.
+ */
+async function claimAdminSlaEscalations(now: Date) {
+  return db.transaction(async (tx) => {
+    const locked = await tx
+      .select({
+        stopId: orderStops.id,
+        stopCode: orderStops.stopCode,
+        parentOrderId: orderStops.parentOrderId,
+        orderNumber: parentOrders.orderNumber,
+        storeId: orderStops.storeId,
+        storeName: stores.name,
+        storePhone: stores.phone,
+        slaDeadlineAt: orderStops.slaDeadlineAt,
+        createdAt: orderStops.createdAt,
+        replacementAttempt: orderStops.replacementAttempt,
+      })
+      .from(orderStops)
+      .innerJoin(parentOrders, eq(orderStops.parentOrderId, parentOrders.id))
+      .innerJoin(stores, eq(orderStops.storeId, stores.id))
+      .where(
+        and(
+          eq(orderStops.status, STOP_STATUSES.AWAITING_STORE),
+          isNull(orderStops.adminSlaNotifiedAt),
+          lte(orderStops.slaDeadlineAt, now),
+        ),
+      )
+      .for("update", { skipLocked: true, of: orderStops })
+      .limit(50);
+
+    if (locked.length === 0) {
+      return [];
+    }
+
+    await tx
+      .update(orderStops)
+      .set({ adminSlaNotifiedAt: now, updatedAt: now })
+      .where(
+        inArray(
+          orderStops.id,
+          locked.map((stop) => stop.stopId),
+        ),
+      );
+
+    const storeTimeoutCounts = new Map<number, number>();
+    for (const stop of locked) {
+      storeTimeoutCounts.set(stop.storeId, (storeTimeoutCounts.get(stop.storeId) ?? 0) + 1);
+    }
+    for (const [storeId, count] of storeTimeoutCounts) {
+      await tx
+        .update(stores)
+        .set({ timeoutCount: sql`${stores.timeoutCount} + ${count}` })
+        .where(eq(stores.id, storeId));
+    }
+
+    return locked;
+  });
+}
+
+/**
+ * PostgreSQL-backed SLA poller using FOR UPDATE SKIP LOCKED. Three things it owns:
  *
  * 1. The one-minute nudge to a store that has not opened the stop yet.
- * 2. The warning before the deadline, and the deadline itself: a stop that gets no answer in time
- *    counts as rejected, exactly like a refusal, so it goes through the same replacement search and
- *    the customer is told rather than asked.
+ * 2. The warning before the deadline, once, whether or not the store has opened the stop.
+ * 3. After the full SLA deadline expires with no answer, notifying platform admins only (once per
+ *    stop) while leaving the stop awaiting_store so the store can still answer or an admin can
+ *    manually reassign it to the next matching store.
  */
 export async function processPendingSlaEscalations(now: Date = new Date()): Promise<{
   reminders1m: number;
   deadlineWarnings: number;
-  rejectedStops: number;
+  adminSlaAlerts: number;
   driverPickupNudges: number;
 }> {
   let reminders1m = 0;
   let reminders3m = 0;
-  let rejectedStops = 0;
 
   const settings = await getPlatformSettingsRow();
 
@@ -108,8 +170,8 @@ export async function processPendingSlaEscalations(now: Date = new Date()): Prom
       "store:sla_reminder_1m",
       { stopId: stop.id, stopCode: stop.stopCode },
       {
-        title: `${BRAND_NAME_AR} - تذكير طلب معلق`,
-        body: `الطلب ${stop.stopCode} ينتظر تأكيدك منذ دقيقة`,
+        title: MESSAGES.notifications.storeSlaReminder1mTitle,
+        body: MESSAGES.notifications.storeSlaReminder1mBody(stop.stopCode),
         highPrioritySound: true,
       },
     );
@@ -137,111 +199,42 @@ export async function processPendingSlaEscalations(now: Date = new Date()): Prom
         slaDeadlineAt: stop.slaDeadlineAt,
       },
       {
-        title: `${BRAND_NAME_AR} - مهلة الرد تقترب`,
-        body: `باقي ${minutesLeft} دقيقة على انتهاء مهلة الطلب ${stop.stopCode}، وبعدها يُعتبر الطلب مرفوضاً.`,
+        title: MESSAGES.notifications.storeSlaDeadlineWarningTitle,
+        body: MESSAGES.notifications.storeSlaDeadlineWarningBody(stop.stopCode, minutesLeft),
         highPrioritySound: true,
       },
     );
   }
 
-  // 2. Store window expired: no answer is a rejection.
-  const expiredStopIds = await db.transaction(async (tx) => {
-    const locked = await tx
-      .select({ id: orderStops.id })
-      .from(orderStops)
-      .where(
-        and(
-          eq(orderStops.status, STOP_STATUSES.AWAITING_STORE),
-          lte(orderStops.slaDeadlineAt, now),
-        ),
-      )
-      .for("update", { skipLocked: true })
-      .limit(50);
-    return locked.map((row) => row.id);
-  });
+  // 3. Full SLA window expired: notify admins only; do not auto-reject or reassign the stop.
+  const dueAdminAlerts = await claimAdminSlaEscalations(now);
 
-  for (const stopId of expiredStopIds) {
-    const result = await db.transaction(async (tx) => {
-      const [stop] = await tx
-        .select()
-        .from(orderStops)
-        .where(and(eq(orderStops.id, stopId), eq(orderStops.status, STOP_STATUSES.AWAITING_STORE)))
-        .for("update");
-      if (!stop) {
-        return null;
-      }
-
-      const [order] = await tx
-        .select()
-        .from(parentOrders)
-        .where(eq(parentOrders.id, stop.parentOrderId))
-        .for("update");
-      if (!order) {
-        return null;
-      }
-
-      const settings = await getPlatformSettingsRow(tx);
-      await tx
-        .update(stores)
-        .set({ timeoutCount: sql`${stores.timeoutCount} + 1` })
-        .where(eq(stores.id, stop.storeId));
-
-      const reason = "انتهت مهلة رد المتجر دون تأكيد";
-      const rejection = await rejectStopWithReplacement(tx, {
-        order,
-        stop,
-        replacementAttempts: settings.storeReplacementAttempts,
-        fallbackCommissionBps: settings.fallbackCommissionBps,
-        storeSlaMinutes: settings.storeSlaMinutes,
-        reason,
-        reasonCode: STOP_CANCEL_REASONS.STORE_REJECTED,
-        now,
-        actorRole: "system",
-      });
-
-      return {
-        rejection,
-        timedOutStop: {
-          storeId: stop.storeId,
-          stopId: stop.id,
-          stopCode: stop.stopCode,
-          parentOrderId: order.id,
-          orderNumber: order.orderNumber,
-          reason,
-        },
-      };
+  for (const alert of dueAdminAlerts) {
+    const minutesWaited = Math.max(
+      1,
+      Math.round((now.getTime() - alert.createdAt.getTime()) / 60000),
+    );
+    await notifyAdminsStoreNoResponse({
+      stopId: alert.stopId,
+      stopCode: alert.stopCode,
+      parentOrderId: alert.parentOrderId,
+      orderNumber: alert.orderNumber,
+      storeId: alert.storeId,
+      storeName: alert.storeName,
+      storePhone: alert.storePhone,
+      slaDeadlineAt: alert.slaDeadlineAt,
+      minutesWaited,
+      replacementAttempt: alert.replacementAttempt,
     });
-
-    if (result) {
-      rejectedStops += 1;
-      await emitAndPushToStore(
-        result.timedOutStop.storeId,
-        "store:stop_timeout",
-        {
-          stopId: result.timedOutStop.stopId,
-          stopCode: result.timedOutStop.stopCode,
-          parentOrderId: result.timedOutStop.parentOrderId,
-          orderNumber: result.timedOutStop.orderNumber,
-          reason: result.timedOutStop.reason,
-        },
-        {
-          title: `${BRAND_NAME_AR} - انتهت مهلة الطلب`,
-          body: `انتهت مهلة قبول الطلب ${result.timedOutStop.stopCode} دون تأكيد وتم رفضه تلقائياً.`,
-          highPrioritySound: true,
-          persist: true,
-        },
-      );
-      await announceStopRejection(result.rejection);
-    }
   }
 
-  // 3. Driver assigned but nothing collected: the company is nudged, and only the company.
+  // 4. Driver assigned but nothing collected: the company is nudged, and only the company.
   const driverPickupNudges = await processDriverPickupNudges(now);
 
   return {
     reminders1m,
     deadlineWarnings: reminders3m,
-    rejectedStops,
+    adminSlaAlerts: dueAdminAlerts.length,
     driverPickupNudges,
   };
 }

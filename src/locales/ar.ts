@@ -259,6 +259,9 @@ export const MESSAGES = {
     targetDriverNotFoundOrInactive: "المندوب المستهدف غير موجود أو غير نشط",
     issueNotFound: "الشكوى غير موجودة",
     customerNotFound: "العميل غير موجود",
+    stopNotAwaitingStore: "لا يمكن تحويل المحطة لأنها ليست بانتظار تأكيد المتجر",
+    stopSlaDeadlineNotReached: "لا يمكن تحويل المحطة قبل انتهاء مهلة رد المتجر",
+    defaultStoreReassignReason: "تم تحويل المحطة من قِبل الإدارة لعدم رد المتجر",
   },
 
   commissionClaims: {
@@ -282,6 +285,26 @@ export const MESSAGES = {
     storeReplacementStopTitle: `${BRAND_NAME_AR} - طلب بديل جديد`,
     storeNewStopBody: (stopCode: string) =>
       `طلب جديد ${stopCode} بانتظار موافقتك خلال 5 دقائق`,
+    storeSlaReminder1mTitle: `${BRAND_NAME_AR} - تذكير طلب معلق`,
+    storeSlaReminder1mBody: (stopCode: string) =>
+      `الطلب ${stopCode} ينتظر تأكيدك منذ دقيقة`,
+    storeSlaDeadlineWarningTitle: `${BRAND_NAME_AR} - مهلة الرد تقترب`,
+    storeSlaDeadlineWarningBody: (stopCode: string, minutesLeft: number) =>
+      `باقي ${minutesLeft} دقيقة على انتهاء مهلة الرد على الطلب ${stopCode}، يرجى التأكيد سريعاً قبل إبلاغ الإدارة.`,
+    adminStoreNoResponseTitle: `${BRAND_NAME_AR} - متجر لم يرد على الطلب`,
+    adminStoreNoResponseBody: (
+      storeName: string,
+      stopCode: string,
+      orderNumber: string,
+      minutesWaited: number,
+    ) =>
+      `المتجر ${storeName} لم يرد على الطلب ${orderNumber} (محطة ${stopCode}) منذ ${minutesWaited} دقيقة.`,
+    storeReassignedByAdminTitle: `${BRAND_NAME_AR} - تم تحويل الطلب`,
+    storeReassignedByAdminBody: (stopCode: string) =>
+      `تم تحويل الطلب ${stopCode} من قِبل الإدارة لمتجر آخر لعدم الرد في الوقت المحدد.`,
+    storeDroppedByAdminTitle: `${BRAND_NAME_AR} - تم إلغاء المحطة`,
+    storeDroppedByAdminBody: (stopCode: string) =>
+      `تم استبعاد الطلب ${stopCode} من قِبل الإدارة لعدم الرد في الوقت المحدد.`,
     availableOrderTitle: `${BRAND_NAME_AR} - طلب جديد متاح`,
     availableOrderBody: (areaName: string, storesCount: number, storePayEgp: number) =>
       `طلب جديد في ${areaName} - ${storesCount} محل - ${storePayEgp} ج.م للمحلات`,

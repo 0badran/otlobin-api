@@ -31,7 +31,6 @@ import { badRequest, notFound } from "../utils/errors.ts";
 
 export const DROPPED_STOP_STATUSES = new Set<string>([
   STOP_STATUSES.REJECTED,
-  STOP_STATUSES.TIMED_OUT,
   STOP_STATUSES.EMERGENCY_CANCELLED,
   STOP_STATUSES.CUSTOMER_CANCELLED,
   STOP_STATUSES.RETURNED,
@@ -226,7 +225,6 @@ export async function syncParentOrderTotalsAndState(
   const droppedStops = stops.filter(
     (s) =>
       s.status === STOP_STATUSES.REJECTED ||
-      s.status === STOP_STATUSES.TIMED_OUT ||
       s.status === STOP_STATUSES.EMERGENCY_CANCELLED,
   );
 

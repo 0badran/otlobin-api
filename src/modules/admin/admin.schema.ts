@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { MESSAGES } from "../../locales/ar.ts";
 import {
+  ADMIN_ALERT_EMAIL_EVENTS,
+  type AdminAlertEmailEvent,
   DELIVERY_FAILURE_REASONS,
   ORDER_ISSUE_STATUSES,
   PARENT_ORDER_STATUSES,
@@ -66,6 +68,22 @@ export const settingsPatchBody = z.object({
     .regex(/^https?:\/\//, MESSAGES.validation.invalidUrlProtocol)
     .max(500)
     .nullable()
+    .optional(),
+  adminAlertEmails: z
+    .array(emailSchema)
+    .max(20)
+    .transform((list) => [...new Set(list)])
+    .optional(),
+  adminAlertEmailEvents: z
+    .array(
+      z.enum(
+        Object.values(ADMIN_ALERT_EMAIL_EVENTS) as [
+          AdminAlertEmailEvent,
+          ...AdminAlertEmailEvent[],
+        ],
+      ),
+    )
+    .transform((list) => [...new Set(list)])
     .optional(),
 });
 
@@ -302,6 +320,17 @@ export const returnsQuerySchema = z
 export const adminStopIdParam = z.object({
   stopId: positiveIntIdSchema,
 });
+
+export const adminOverdueStopsQuerySchema = z.object({
+  limit: numericInput(z.coerce.number().int().min(1).max(200)).default(50),
+  offset: numericInput(z.coerce.number().int().min(0)).default(0),
+});
+
+export const reassignStopStoreBody = z
+  .object({
+    reason: z.string().trim().min(2).max(500).optional(),
+  })
+  .default({});
 
 export const emergencyCancelStopBody = z.object({
   reason: z.string().trim().min(2).max(500).optional(),

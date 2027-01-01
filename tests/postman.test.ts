@@ -80,6 +80,8 @@ describe("dynamic Postman collection generator", () => {
     assert.ok(adminPaths.includes("POST /api/v1/admin/master-products/{{masterProductId}}/reject"));
     assert.ok(adminPaths.includes("DELETE /api/v1/admin/master-products/{{masterProductId}}"));
     assert.ok(adminPaths.includes("POST /api/v1/admin/master-products/{{masterProductId}}/merge"));
+    assert.ok(adminPaths.includes("GET /api/v1/admin/stops/overdue"));
+    assert.ok(adminPaths.includes("POST /api/v1/admin/stops/{{stopId}}/reassign-store"));
     assert.ok(!adminPaths.includes("POST /api/v1/auth/logout-all"));
   });
 
@@ -200,6 +202,8 @@ describe("dynamic Postman collection generator", () => {
       "stopsCount",
       "sequenceOrder",
       "replacementAttempt",
+      "replacedFromStoreName",
+      "adminSlaNotifiedAt",
       "allPickedUp",
       "addressSnapshot",
       "nameAr",

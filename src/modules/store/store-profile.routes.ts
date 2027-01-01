@@ -119,6 +119,10 @@ storePublicRouter.post(
       storeName: created.name,
       ownerPhone: created.ownerPhone,
       categoryId: created.categoryId,
+      phone: created.phone,
+      email: created.email,
+      ownerName: created.ownerName,
+      addressText: created.addressText,
     });
 
     res.status(201).json({ request: created });

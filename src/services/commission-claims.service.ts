@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, sql } from "drizzle-orm";
 import {
+  ADMIN_ALERT_EMAIL_EVENTS,
   BRAND_NAME_AR,
   CAIRO_TIMEZONE,
   COMMISSION_CLAIM_ENTRY_TYPES,
@@ -10,6 +11,7 @@ import {
 } from "../config/constants.ts";
 import { db, type DbOrTx } from "../db/index.ts";
 import { financialLedger, parentOrders, shippingCompanyCommissionClaims, users } from "../db/schema/index.ts";
+import { sendAdminAlertEmail } from "./email.service.ts";
 import { emitAndPushToAdmins, emitAndPushToUser } from "./notification.service.ts";
 import { MESSAGES } from "../locales/ar.ts";
 import { badRequest, conflict, notFound } from "../utils/errors.ts";
@@ -253,6 +255,22 @@ export async function submitCommissionClaim(
     shippingCompanyId: claim.shippingCompanyId,
     amountPiasters: claim.claimedAmountPiasters,
     entryCount: claim.entryCount,
+  });
+
+  const [company] = await db
+    .select({ companyName: users.companyName, phone: users.phone })
+    .from(users)
+    .where(eq(users.id, claim.shippingCompanyId));
+
+  void sendAdminAlertEmail({
+    event: ADMIN_ALERT_EMAIL_EVENTS.COMMISSION_CLAIM_SUBMITTED,
+    claimId: claim.id,
+    shippingCompanyId: claim.shippingCompanyId,
+    companyName: company?.companyName ?? null,
+    companyPhone: company?.phone ?? null,
+    amountPiasters: claim.claimedAmountPiasters,
+    entryCount: claim.entryCount,
+    referenceNote: claim.referenceNote,
   });
 
   return serializeClaim(claim);

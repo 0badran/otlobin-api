@@ -1,5 +1,6 @@
 import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import {
+  ADMIN_ALERT_EMAIL_EVENTS,
   BRAND_NAME_AR,
   DELIVERY_FAILURE_REASONS,
   LEDGER_ENTRY_TYPES,
@@ -22,6 +23,7 @@ import {
 import { disconnectUserSockets } from "../../realtime/socket.ts";
 import { revokeActiveRefreshTokens } from "../auth/auth.service.ts";
 import { getPlatformSettingsRow } from "../../services/cart-pricing.service.ts";
+import { sendAdminAlertEmail } from "../../services/email.service.ts";
 import { haversineDistanceMeters } from "../../services/geo.service.ts";
 import {
   emitAndPushToAdmins,
@@ -166,31 +168,48 @@ export async function arriveAtStop(driverId: number, stopId: number, lat: number
       isOutOfGeofence,
       parentOrderId: parent.id,
       storeId: store.id,
+      orderNumber: parent.orderNumber,
+      wasAlreadyOutOfGeofence: stop.isOutOfGeofence,
     };
   });
 
-  if (result.isOutOfGeofence) {
+  const { orderNumber, wasAlreadyOutOfGeofence, ...publicResult } = result;
+
+  if (publicResult.isOutOfGeofence) {
     await emitAndPushToAdmins(
       "admin:geofence_soft_warning",
       {
-        parentOrderId: result.parentOrderId,
-        stopId: result.stopId,
+        parentOrderId: publicResult.parentOrderId,
+        stopId: publicResult.stopId,
         driverId,
-        distanceMeters: result.distanceMeters,
+        distanceMeters: publicResult.distanceMeters,
       },
       {
         title: `${BRAND_NAME_AR} - تنبيه موقع وصول سائق`,
-        body: `السائق أكد الوصول للمحطة ${result.stopCode} من مسافة ${result.distanceMeters} متر`,
+        body: `السائق أكد الوصول للمحطة ${publicResult.stopCode} من مسافة ${publicResult.distanceMeters} متر`,
       },
     );
+    if (!wasAlreadyOutOfGeofence) {
+      void sendAdminAlertEmail({
+        event: ADMIN_ALERT_EMAIL_EVENTS.GEOFENCE_SOFT_WARNING,
+        parentOrderId: publicResult.parentOrderId,
+        orderNumber,
+        stopId: publicResult.stopId,
+        stopCode: publicResult.stopCode,
+        storeName: publicResult.storeName,
+        driverId,
+        distanceMeters: publicResult.distanceMeters,
+        arrivalType: "pickup",
+      });
+    }
   }
 
-  await emitAndPushToStore(result.storeId, "store:driver_arrived", {
-    stopId: result.stopId,
-    stopCode: result.stopCode,
+  await emitAndPushToStore(publicResult.storeId, "store:driver_arrived", {
+    stopId: publicResult.stopId,
+    stopCode: publicResult.stopCode,
   });
 
-  return result;
+  return publicResult;
 }
 
 export async function arriveAtReturnStop(driverId: number, stopId: number, lat: number, lng: number) {
@@ -264,32 +283,46 @@ export async function arriveAtReturnStop(driverId: number, stopId: number, lat: 
       isOutOfGeofence,
       parentOrderId: parent.id,
       storeId: store.id,
+      orderNumber: parent.orderNumber,
     };
   });
 
-  if (result.isOutOfGeofence) {
+  const { orderNumber, ...publicResult } = result;
+
+  if (publicResult.isOutOfGeofence) {
     await emitAndPushToAdmins(
       "admin:geofence_soft_warning",
       {
-        parentOrderId: result.parentOrderId,
-        stopId: result.stopId,
+        parentOrderId: publicResult.parentOrderId,
+        stopId: publicResult.stopId,
         driverId,
-        distanceMeters: result.distanceMeters,
+        distanceMeters: publicResult.distanceMeters,
       },
       {
         title: `${BRAND_NAME_AR} - تنبيه موقع وصول سائق`,
-        body: `السائق أكد الوصول للمحطة ${result.stopCode} من مسافة ${result.distanceMeters} متر`,
+        body: `السائق أكد الوصول للمحطة ${publicResult.stopCode} من مسافة ${publicResult.distanceMeters} متر`,
       },
     );
+    void sendAdminAlertEmail({
+      event: ADMIN_ALERT_EMAIL_EVENTS.GEOFENCE_SOFT_WARNING,
+      parentOrderId: publicResult.parentOrderId,
+      orderNumber,
+      stopId: publicResult.stopId,
+      stopCode: publicResult.stopCode,
+      storeName: publicResult.storeName,
+      driverId,
+      distanceMeters: publicResult.distanceMeters,
+      arrivalType: "return",
+    });
   }
 
-  await emitAndPushToStore(result.storeId, "store:driver_arrived", {
-    stopId: result.stopId,
-    stopCode: result.stopCode,
+  await emitAndPushToStore(publicResult.storeId, "store:driver_arrived", {
+    stopId: publicResult.stopId,
+    stopCode: publicResult.stopCode,
     purpose: "return",
   });
 
-  return result;
+  return publicResult;
 }
 
 export async function completeOrderDelivery(driverId: number, parentOrderId: number) {
@@ -522,6 +555,19 @@ export async function failOrderDelivery(
     customerAutoBanned: result.customerAutoBanned,
     addedDebtPiasters: result.addedDebtPiasters,
     returningStops: result.returningStops,
+  });
+
+  void sendAdminAlertEmail({
+    event: ADMIN_ALERT_EMAIL_EVENTS.DELIVERY_FAILED,
+    parentOrderId: result.updatedOrder.id,
+    orderNumber: result.updatedOrder.orderNumber,
+    driverId,
+    reason: input.reason,
+    note: input.note,
+    deliveryFeePaidByCustomer: input.deliveryFeePaidByCustomer,
+    customerAutoBanned: result.customerAutoBanned,
+    addedDebtPiasters: result.addedDebtPiasters,
+    returningStopsCount: result.returningStops.length,
   });
 
   return {

@@ -83,7 +83,7 @@ function isUntypedFallbackSchema(schema: Record<string, unknown> | undefined): b
 }
 
 describe("API docs contracts (OpenAPI + Postman Single Source of Truth)", () => {
-  it("documents every Express route in OpenAPI (164/164)", () => {
+  it("documents every Express route in OpenAPI (166/166)", () => {
     const expressRoutes = collectExpressRouteKeys();
     const openApiRoutes = collectOpenApiRouteKeys();
 
@@ -92,7 +92,7 @@ describe("API docs contracts (OpenAPI + Postman Single Source of Truth)", () => 
 
     assert.deepEqual(missingFromOpenApi, [], `Routes missing from OpenAPI: ${missingFromOpenApi.join(", ")}`);
     assert.deepEqual(extraInOpenApi, [], `Extra stale routes in OpenAPI: ${extraInOpenApi.join(", ")}`);
-    assert.equal(openApiRoutes.size, 164);
+    assert.equal(openApiRoutes.size, 166);
   });
 
   it("gives every OpenAPI operation a real typed 2xx response schema and ErrorResponse refs", () => {

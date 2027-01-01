@@ -9,6 +9,7 @@ import { ENDPOINT_RESPONSES } from "./responses/index.ts";
 import { apiErrorResponseSchema } from "./responses/shared.responses.ts";
 import type { ResponseVariantSpec } from "./responses/types.ts";
 import {
+  adminOverdueStopsQuerySchema,
   approveMasterBody,
   approveStoreJoinRequestBody,
   areaBody,
@@ -26,6 +27,7 @@ import {
   productFeaturedBody,
   promoteMasterBody,
   reassignDriverBody,
+  reassignStopStoreBody,
   rejectClaimBody,
   rejectMasterBody,
   rejectStoreJoinRequestBody,
@@ -431,6 +433,8 @@ export function buildOpenApiSpec() {
   addEndpoint("delete", "/api/v1/admin/stores/{id}/cover", "Admin", "Remove store cover background image and delete the stored file", true);
   addEndpoint("patch", "/api/v1/admin/products/{id}/commission", "Admin", "Set product commission override", true, productCommissionBody);
   addEndpoint("post", "/api/v1/admin/orders/{id}/reassign-driver", "Admin", "Reassign driver & revoke old pickup OTPs", true, reassignDriverBody);
+  addEndpoint("get", "/api/v1/admin/stops/overdue", "Admin", "List awaiting store stops whose SLA deadline has expired, oldest first", true, undefined, { querySchema: adminOverdueStopsQuerySchema });
+  addEndpoint("post", "/api/v1/admin/stops/{stopId}/reassign-store", "Admin", "Reassign an overdue awaiting store stop (only after SLA deadline expires) to the next matching store (or drop it if none matches); the customer is notified of a store change only once the replacement store accepts, or immediately if dropped/cancelled", true, reassignStopStoreBody);
   addEndpoint("post", "/api/v1/admin/stops/{stopId}/emergency-cancel", "Admin", "Emergency cancel an accepted stop before pickup; recalculates order totals and notifies all parties", true, emergencyCancelStopBody);
   addEndpoint("get", "/api/v1/admin/commission/claims", "Admin", "Shipping company commission claims awaiting review", true);
   addEndpoint("get", "/api/v1/admin/commission/claims/{id}", "Admin", "One claim with the ledger rows it covers", true);

@@ -3,6 +3,7 @@ import { z } from "zod";
 
 extendZodWithOpenApi(z);
 import {
+  ADMIN_ALERT_EMAIL_EVENTS,
   COMMISSION_CLAIM_STATUSES,
   CUSTOMER_DISPLAY_STATUSES,
   CUSTOMER_TIMELINE_STATUSES,
@@ -54,6 +55,7 @@ export const ledgerEntryTypeSchema = z.enum(enumValues(LEDGER_ENTRY_TYPES));
 export const commissionClaimStatusSchema = z.enum(enumValues(COMMISSION_CLAIM_STATUSES));
 export const orderIssueTypeSchema = z.enum(enumValues(ORDER_ISSUE_TYPES));
 export const orderIssueStatusSchema = z.enum(enumValues(ORDER_ISSUE_STATUSES));
+export const adminAlertEmailEventSchema = z.enum(enumValues(ADMIN_ALERT_EMAIL_EVENTS));
 
 export const apiErrorResponseSchema = z
   .object({

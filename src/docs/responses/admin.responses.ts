@@ -1,6 +1,8 @@
 import { z } from "zod";
+import { DEFAULT_ADMIN_ALERT_EMAIL_EVENTS } from "../../config/constants.ts";
 import { fullParentOrderRowSchema } from "./driver.responses.ts";
 import {
+  adminAlertEmailEventSchema,
   commissionClaimSchema,
   isoDateTimeSchema,
   ledgerEntryTypeSchema,
@@ -48,6 +50,8 @@ const platformSettingsSchema = z
     supportWhatsapp: z.string().nullable(),
     supportEmail: z.string().nullable(),
     termsUrl: z.string().nullable(),
+    adminAlertEmails: z.array(z.email()).optional(),
+    adminAlertEmailEvents: z.array(adminAlertEmailEventSchema).optional(),
     updatedAt: isoDateTimeSchema,
   })
   .strict();
@@ -194,6 +198,8 @@ const SAMPLE_SETTINGS = {
   supportWhatsapp: "201000000000",
   supportEmail: "support@example.com",
   termsUrl: "https://example.com/terms",
+  adminAlertEmails: ["ops@otlobin.eg"],
+  adminAlertEmailEvents: [...DEFAULT_ADMIN_ALERT_EMAIL_EVENTS],
   updatedAt: "2026-12-27T10:00:00.000Z",
 };
 
@@ -1040,6 +1046,150 @@ export const adminResponses: EndpointResponsesMap = {
       statusText: "OK",
       schema: z.object({ order: fullParentOrderRowSchema }).strict(),
       body: { order: SAMPLE_FULL_ORDER },
+    },
+  ],
+  "GET /api/v1/admin/stops/overdue": [
+    {
+      name: "200 OK",
+      status: 200,
+      statusText: "OK",
+      schema: z
+        .object({
+          stops: z.array(
+            z
+              .object({
+                stopId: z.number().int(),
+                stopCode: z.string(),
+                parentOrderId: z.number().int(),
+                orderNumber: z.string(),
+                areaName: z.string(),
+                storeId: z.number().int(),
+                storeName: z.string(),
+                storePhone: z.string(),
+                categoryName: z.string(),
+                subtotalPiasters: z.number().int(),
+                replacementAttempt: z.number().int(),
+                maxReplacementAttempts: z.number().int(),
+                storeViewedAt: nullableIsoDateTimeSchema,
+                slaDeadlineAt: isoDateTimeSchema,
+                adminSlaNotifiedAt: nullableIsoDateTimeSchema,
+                createdAt: isoDateTimeSchema,
+                minutesWaited: z.number().int(),
+                minutesOverdue: z.number().int(),
+              })
+              .strict(),
+          ),
+          total: z.number().int(),
+          limit: z.number().int(),
+          offset: z.number().int(),
+        })
+        .strict(),
+      body: {
+        stops: [
+          {
+            stopId: 88,
+            stopCode: "OI-482910-1",
+            parentOrderId: 42,
+            orderNumber: "OI-20261227-1234",
+            areaName: "نبروه",
+            storeId: 1,
+            storeName: "سوبر ماركت البركة",
+            storePhone: "01055551111",
+            categoryName: "سوبر ماركت",
+            subtotalPiasters: 9000,
+            replacementAttempt: 0,
+            maxReplacementAttempts: 2,
+            storeViewedAt: null,
+            slaDeadlineAt: "2026-12-27T14:05:00.000Z",
+            adminSlaNotifiedAt: "2026-12-27T14:05:10.000Z",
+            createdAt: "2026-12-27T14:00:00.000Z",
+            minutesWaited: 7,
+            minutesOverdue: 2,
+          },
+        ],
+        total: 1,
+        limit: 50,
+        offset: 0,
+      },
+    },
+  ],
+  "POST /api/v1/admin/stops/{stopId}/reassign-store": [
+    {
+      name: "200 OK (Replaced)",
+      status: 200,
+      statusText: "OK",
+      schema: z
+        .object({
+          order: fullParentOrderRowSchema,
+          replaced: z.boolean(),
+          replacement: z
+            .object({
+              newStopId: z.number().int(),
+              storeId: z.number().int(),
+              storeName: z.string(),
+              stopCode: z.string(),
+              slaDeadlineAt: isoDateTimeSchema,
+            })
+            .strict()
+            .nullable(),
+          orderCancelled: z.boolean(),
+        })
+        .strict(),
+      body: {
+        order: {
+          ...SAMPLE_FULL_ORDER,
+          status: "awaiting_stores",
+        },
+        replaced: true,
+        replacement: {
+          newStopId: 89,
+          storeId: 2,
+          storeName: "سوبر ماركت الأمل",
+          stopCode: "OI-482910-2",
+          slaDeadlineAt: "2026-12-27T14:15:00.000Z",
+        },
+        orderCancelled: false,
+      },
+    },
+    {
+      name: "200 OK (No Replacement - Order Cancelled)",
+      status: 200,
+      statusText: "OK",
+      schema: z
+        .object({
+          order: fullParentOrderRowSchema,
+          replaced: z.boolean(),
+          replacement: z
+            .object({
+              newStopId: z.number().int(),
+              storeId: z.number().int(),
+              storeName: z.string(),
+              stopCode: z.string(),
+              slaDeadlineAt: isoDateTimeSchema,
+            })
+            .strict()
+            .nullable(),
+          orderCancelled: z.boolean(),
+        })
+        .strict(),
+      body: {
+        order: {
+          ...SAMPLE_FULL_ORDER,
+          status: "cancelled",
+          stopsCount: 0,
+          subtotalPiasters: 0,
+          baseDeliveryFeePiasters: 0,
+          extraStopsFeePiasters: 0,
+          totalCustomerDuePiasters: 0,
+          totalDriverPayStoresPiasters: 0,
+          totalPlatformCommissionPiasters: 0,
+          cancelledAt: "2026-12-27T14:10:00.000Z",
+          cancelReason: "تم تحويل المحطة من قِبل الإدارة لعدم رد المتجر",
+        },
+        replaced: false,
+        replacement: null,
+        orderCancelled: true,
+      },
     },
   ],
   "POST /api/v1/admin/stops/{stopId}/emergency-cancel": [

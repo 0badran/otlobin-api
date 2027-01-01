@@ -116,7 +116,6 @@ export const STOP_STATUSES = {
   AWAITING_STORE: "awaiting_store",
   ACCEPTED: "accepted",
   REJECTED: "rejected",
-  TIMED_OUT: "timed_out",
   DRIVER_ARRIVED: "driver_arrived",
   PICKED_UP: "picked_up",
   RETURNING: "returning",
@@ -250,3 +249,26 @@ export const CAIRO_TIMEZONE = "Africa/Cairo";
 export const BRAND_NAME = "Otlob-In";
 export const BRAND_NAME_AR = "أطلب إن";
 export const ORDER_NUMBER_PREFIX = "OI";
+
+export const ADMIN_ALERT_EMAIL_EVENTS = {
+  STORE_NO_RESPONSE: "store_no_response",
+  ORDER_CANCELLED_NO_REPLACEMENT: "order_cancelled_no_replacement",
+  STORE_JOIN_REQUEST: "store_join_request",
+  COMMISSION_CLAIM_SUBMITTED: "commission_claim_submitted",
+  ORDER_ISSUE_CREATED: "order_issue_created",
+  STORE_RELIABILITY_FLAGGED: "store_reliability_flagged",
+  MASTER_PRODUCT_DRAFT: "master_product_draft",
+  DELIVERY_FAILED: "delivery_failed",
+  GEOFENCE_SOFT_WARNING: "geofence_soft_warning",
+} as const;
+export type AdminAlertEmailEvent =
+  (typeof ADMIN_ALERT_EMAIL_EVENTS)[keyof typeof ADMIN_ALERT_EMAIL_EVENTS];
+
+export const DEFAULT_ADMIN_ALERT_EMAIL_EVENTS: readonly AdminAlertEmailEvent[] = [
+  ADMIN_ALERT_EMAIL_EVENTS.STORE_NO_RESPONSE,
+  ADMIN_ALERT_EMAIL_EVENTS.ORDER_CANCELLED_NO_REPLACEMENT,
+  ADMIN_ALERT_EMAIL_EVENTS.STORE_JOIN_REQUEST,
+  ADMIN_ALERT_EMAIL_EVENTS.COMMISSION_CLAIM_SUBMITTED,
+  ADMIN_ALERT_EMAIL_EVENTS.ORDER_ISSUE_CREATED,
+  ADMIN_ALERT_EMAIL_EVENTS.STORE_RELIABILITY_FLAGGED,
+];

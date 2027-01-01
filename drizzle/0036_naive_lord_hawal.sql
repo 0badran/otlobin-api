@@ -1,0 +1,1 @@
+ALTER TABLE "order_stops" ADD COLUMN "replaced_from_store_name" varchar(160);
